@@ -29,11 +29,12 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
-      - if: ${{ steps.release.outputs.pr != '' }}
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          GH_REPO: ${{ github.repository }}
+        run: >-
+          gh pr list --label 'autorelease: pending' --json headRefName --jq '.[].headRefName'
+          | xargs -I '{}' gh workflow run ci.yml --ref '{}'
 
   upload:
     name: Upload binaries
