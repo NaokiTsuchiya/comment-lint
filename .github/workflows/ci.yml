@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
@@ -30,13 +31,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo run --locked -- check
 
+  crate:
+    name: Crate (MSRV)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.90.0 --profile minimal
+      - run: cargo +1.90.0 publish --dry-run --locked
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - run: cargo llvm-cov --locked --fail-under-lines 97
+
   lint:
-    name: Lint workflows
+    name: Lint
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -55,10 +86,15 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh actions-lock --verify
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+      - run: cargo deny --locked check advisories bans sources
 
   package:
     name: Package (dry run)
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name != 'push' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -67,9 +103,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - target: x86_64-unknown-linux-musl
             os: ubuntu-26.04
-          - target: aarch64-unknown-linux-gnu
+          - target: aarch64-unknown-linux-musl
             os: ubuntu-26.04-arm
           - target: x86_64-apple-darwin
             os: macos-26
@@ -81,11 +117,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: ${{ runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-about@0.9.3
+      - run: cargo about generate --locked --output-file THIRD-PARTY-LICENSES.html about.hbs
       - uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
           bin: comment-lint
           target: ${{ matrix.target }}
+          build-tool: cargo
           locked: true
+          include: LICENSE,README.md,THIRD-PARTY-LICENSES.html
           checksum: sha256
           dry-run: true
           dry-run-intended: true
+
+  required:
+    name: Required
+    if: ${{ always() && github.event_name != 'push' }}
+    needs: [test, crate, coverage, lint, package]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: '[[ "$RESULTS" =~ ^success( success)*$ ]]'

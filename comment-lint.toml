@@ -1,5 +1,5 @@
 [[rules.trailing-note.allow]]
-code = '^\s*(contents|pull-requests):\s*(read|write|none)\s*$'
+code = '^\s*(actions|attestations|contents|id-token|pull-requests):\s*(read|write|none)\s*$'
 
 [[rules.trailing-note.allow]]
 code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'

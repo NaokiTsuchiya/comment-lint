@@ -81,6 +81,25 @@ enabled = false
 
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
 
+## Development
+
+```sh
+cargo test
+cargo llvm-cov --fail-under-lines 97
+cargo mutants
+cargo deny check advisories bans sources
+mise run lint:jactionlint
+gh actions-lock --no-narrow
+```
+
+- `tests/properties.rs` holds property tests with a fixed seed.
+- CI fails on a mutant that no test catches.
+- `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.
+- Dependabot updates actions together with `.github/workflows/actions.lock`. After a manual change to a `uses:` line, run `gh actions-lock --no-narrow`.
+- Renovate updates crates, the toolchain and the tools in `.mise.toml`.
+- Pull requests are squashed. The title follows Conventional Commits, because release-please reads it.
+- Release archives hold `THIRD-PARTY-LICENSES.html`, generated with `cargo about`. A new license has to be accepted in `about.toml`.
+
 ## License
 
 MIT

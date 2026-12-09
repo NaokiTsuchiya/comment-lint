@@ -43,21 +43,17 @@ pub fn extract(source: &str, language: Language) -> Extraction {
         .expect("parsing without a timeout or cancellation yields a tree");
 
     let mut comments = Vec::new();
-    let mut cursor = tree.walk();
-    'walk: loop {
-        let node = cursor.node();
+    let mut pending = vec![tree.root_node()];
+    while let Some(node) = pending.pop() {
         if COMMENT_KINDS.contains(&node.kind()) {
             if !is_string_content(node) {
                 comments.push(comment(source, node, tree.root_node(), language));
             }
-        } else if cursor.goto_first_child() {
             continue;
         }
-        while !cursor.goto_next_sibling() {
-            if !cursor.goto_parent() {
-                break 'walk;
-            }
-        }
+        let first = pending.len();
+        pending.extend(node.children(&mut node.walk()));
+        pending[first..].reverse();
     }
 
     Extraction {

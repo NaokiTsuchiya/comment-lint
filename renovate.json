@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices", ":semanticCommits"],
+  "timezone": "Asia/Tokyo",
+  "minimumReleaseAge": "7 days",
+  "github-actions": {
+    "description": "Dependabot updates actions, because it also rewrites .github/workflows/actions.lock.",
+    "enabled": false
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 4am on the first day of the month"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "mise itself: min_version in .mise.toml and the version input of jdx/mise-action.",
+      "managerFilePatterns": ["/^\\.mise\\.toml$/", "/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "uses: jdx/mise-action@[a-f0-9]{40}[^\\n]*\\n[\\s\\S]*?\\n\\s+version:\\s*(?<currentValue>\\S+)",
+        "min_version\\s*=\\s*\\{\\s*(?:soft|hard)\\s*=\\s*\"(?<currentValue>[^\"]+)\"\\s*\\}"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "jdx/mise",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "gh-actions-lock, installed with gh extension install --pin.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["github/gh-actions-lock --pin (?<currentValue>v\\S+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "github/gh-actions-lock"
+    },
+    {
+      "customType": "regex",
+      "description": "Cargo subcommands installed with taiki-e/install-action.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["tool:\\s*(?<depName>cargo-[a-z-]+)@(?<currentValue>\\S+)"],
+      "datasourceTemplate": "crate"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One pull request for mise and the tools it installs.",
+      "matchManagers": ["mise"],
+      "groupName": "mise tools"
+    },
+    {
+      "matchPackageNames": ["jdx/mise"],
+      "groupName": "mise tools"
+    },
+    {
+      "description": "shellcheck releases come more than a year apart.",
+      "matchManagers": ["mise"],
+      "matchPackageNames": ["shellcheck"],
+      "abandonmentThreshold": "2 years"
+    }
+  ]
+}

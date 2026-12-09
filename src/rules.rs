@@ -267,8 +267,11 @@ fn inspect_groups(
     let lines: Vec<&str> = source.lines().collect();
     let mut group: Vec<&Comment> = Vec::new();
     let mut seen_code = false;
-    let mut index = 0;
-    while index < lines.len() {
+    let mut resume = 0;
+    for (index, line) in lines.iter().enumerate() {
+        if index < resume {
+            continue;
+        }
         if let Some(comment) = standalone.get(&(index + 1)) {
             if settings.directives.is_match(&comment.text) {
                 flush(&mut group, Placement::DirectiveReason, settings, violations);
@@ -277,10 +280,9 @@ fn inspect_groups(
             } else {
                 flush(&mut group, Placement::Code, settings, violations);
             }
-            index = comment.end_line.max(index + 1);
+            resume = comment.end_line;
             continue;
         }
-        let line = lines[index];
         let blank = line.trim().is_empty();
         let placement = if !seen_code && blank {
             Placement::Header
@@ -291,7 +293,6 @@ fn inspect_groups(
         if !blank && !is_preamble(language, index, line) {
             seen_code = true;
         }
-        index += 1;
     }
     let placement = if seen_code {
         Placement::Code
