@@ -380,6 +380,42 @@ fn rules_can_be_disabled_and_messages_replaced() {
 }
 
 #[test]
+fn code_on_the_first_line_ends_the_header() {
+    let source = "a();\n\n// note\n\nb();\n";
+    assert_eq!(found_with("", source, Language::JavaScript), []);
+    let source = "#!/usr/bin/env node\n\n// note\n\nb();\n";
+    assert_eq!(
+        found_with("", source, Language::JavaScript),
+        [(3, "file-header")]
+    );
+}
+
+#[test]
+fn a_bare_at_sign_is_a_description() {
+    let source = "<?php\n/**\n * @ int\n */\nfunction f() {}\n";
+    let comments = extract(source, Language::Php).comments;
+    let messages: Vec<String> = check(source, Language::Php, &comments, &settings(""))
+        .into_iter()
+        .map(|violation| violation.message)
+        .collect();
+    assert_eq!(messages, ["docblocks may hold tags only, not descriptions"]);
+}
+
+#[test]
+fn pattern_rules_can_be_disabled_with_their_patterns_set() {
+    let config = "[rules.required-pattern]\nenabled = false\npattern = 'x'\n[rules.forbidden-pattern]\nenabled = false\npatterns = ['note']\n";
+    assert_eq!(
+        found_with(config, "a = 1\n# note\nb = 2\n", Language::Toml),
+        []
+    );
+    let config = "[rules.forbidden-pattern]\npatterns = []\nexcept = ['(']\n";
+    assert_eq!(
+        found_with(config, "a = 1\n# note\nb = 2\n", Language::Toml),
+        []
+    );
+}
+
+#[test]
 fn config_errors_are_reported() {
     assert!(Config::parse("unknown = 1").is_err());
     assert!(Config::parse("[rules.max-lines]\nmaxx = 1").is_err());
