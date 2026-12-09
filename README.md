@@ -81,6 +81,20 @@ enabled = false
 
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
 
+## Development
+
+```sh
+cargo test
+cargo llvm-cov --fail-under-lines 97
+cargo mutants
+mise run lint:jactionlint
+gh actions-lock --no-narrow
+```
+
+- `tests/properties.rs` holds property tests with a fixed seed.
+- CI fails on a mutant that no test catches.
+- Run `gh actions-lock --no-narrow` after changing a `uses:` line. It rewrites `.github/workflows/actions.lock`.
+
 ## License
 
 MIT

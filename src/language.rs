@@ -47,3 +47,40 @@ impl Language {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::Language;
+
+    #[test]
+    fn picks_the_language_by_extension() {
+        let cases = [
+            ("a.php", Some(Language::Php)),
+            ("a.ts", Some(Language::TypeScript)),
+            ("a.mts", Some(Language::TypeScript)),
+            ("a.cts", Some(Language::TypeScript)),
+            ("a.d.ts", Some(Language::TypeScript)),
+            ("a.tsx", Some(Language::Tsx)),
+            ("a.js", Some(Language::JavaScript)),
+            ("a.mjs", Some(Language::JavaScript)),
+            ("a.cjs", Some(Language::JavaScript)),
+            ("a.jsx", Some(Language::JavaScript)),
+            ("a.yml", Some(Language::Yaml)),
+            ("dir/a.yaml", Some(Language::Yaml)),
+            ("main.tf", Some(Language::Hcl)),
+            (".tflint.hcl", Some(Language::Hcl)),
+            ("prod.tfvars", Some(Language::Hcl)),
+            (".mise.toml", Some(Language::Toml)),
+            ("mise.lock", None),
+            ("README.md", None),
+            ("Makefile", None),
+            ("ts", None),
+            ("a.TS", None),
+        ];
+        for (path, expected) in cases {
+            assert_eq!(Language::from_path(Path::new(path)), expected, "{path}");
+        }
+    }
+}
