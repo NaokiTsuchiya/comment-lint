@@ -1,0 +1,489 @@
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+use tempfile::TempDir;
+
+struct Repo {
+    root: TempDir,
+}
+
+struct Run {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl Repo {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("repo")).unwrap();
+        fs::write(root.path().join("gitconfig"), "").unwrap();
+        let repo = Self { root };
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.root.path().join("repo")
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.dir())
+            .env("GIT_CONFIG_GLOBAL", self.root.path().join("gitconfig"))
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        command
+    }
+
+    fn git(&self, args: &[&str]) {
+        let identity = [
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "core.autocrlf=false",
+        ];
+        let output = self
+            .command("git")
+            .args(identity)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn write(&self, name: &str, content: impl AsRef<[u8]>) -> &Self {
+        let path = self.dir().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+        self
+    }
+
+    fn commit(&self) -> &Self {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", "commit"]);
+        self
+    }
+
+    fn run(&self, args: &[&str]) -> Run {
+        let output = self
+            .command(env!("CARGO_BIN_EXE_comment-lint"))
+            .args(args)
+            .output()
+            .unwrap();
+        Run {
+            code: output.status.code().unwrap(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+}
+
+const HEADER: &str = "a comment at the top of a file, detached from code, is not allowed";
+const BLOCK: &str = "block comments are not allowed";
+const TRAILING: &str = "a trailing comment is allowed only right after a string or number literal";
+
+#[test]
+fn check_passes_on_a_clean_tree() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = 1 # note\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "", "")
+    );
+}
+
+#[test]
+fn check_reports_violations_as_text_and_exits_with_one() {
+    let repo = Repo::new();
+    repo.write("a.toml", "# header\n\nx = 1\n")
+        .write("sub/b.ts", "a(); /* b */\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        format!("a.toml:1:1: {HEADER} [file-header]\nsub/b.ts:1:6: {BLOCK} [block-comment]\n")
+    );
+    assert_eq!(run.stderr, "comment-lint: 2 violation(s)\n");
+}
+
+#[test]
+fn check_prints_json() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = [1] # note\n");
+    let run = repo.run(&["check", "--format", "json"]);
+    assert_eq!(run.code, 1);
+    let expected = serde_json::json!([
+        {"path": "a.toml", "line": 1, "column": 9, "rule": "trailing-note", "message": TRAILING}
+    ]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap(),
+        expected
+    );
+    assert_eq!(
+        repo.run(&["check", "--format", "json", "none"]).stdout,
+        "[]\n"
+    );
+}
+
+#[test]
+fn check_prints_escaped_github_annotations() {
+    let repo = Repo::new();
+    repo.write("a,b.toml", "# header\n\nx = 1\n").write(
+        "comment-lint.toml",
+        "[rules.file-header]\nmessage = \"100% no\\r\\nheaders\"\n",
+    );
+    let run = repo.run(&["check", "--format", "github"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        "::error file=a%2Cb.toml,line=1,col=1,title=comment-lint/file-header::100%25 no%0D%0Aheaders\n"
+    );
+}
+
+#[test]
+fn config_is_found_in_the_current_directory_or_given_explicitly() {
+    let repo = Repo::new();
+    repo.write("a.ts", "a();\n/* b */\n// 1\n// 2\n// 3\nc();\n");
+    assert_eq!(repo.run(&["check"]).stdout.lines().count(), 2);
+
+    repo.write(
+        ".comment-lint.toml",
+        "[rules.block-comment]\nenabled = false\n",
+    );
+    let run = repo.run(&["check"]);
+    assert_eq!(
+        run.stdout,
+        "a.ts:3:1: comments are limited to 2 lines [max-lines]\n"
+    );
+
+    repo.write("comment-lint.toml", "[rules.max-lines]\nenabled = false\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(run.stdout, format!("a.ts:2:1: {BLOCK} [block-comment]\n"));
+
+    repo.write(
+        "other/config.toml",
+        "[rules.max-lines]\nmax = 3\n[rules.block-comment]\nenabled = false\n",
+    );
+    let run = repo.run(&["check", "--config", "other/config.toml"]);
+    assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+    let run = repo.run(&["--config", "other/config.toml", "check"]);
+    assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+}
+
+#[test]
+fn config_errors_exit_with_two() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = 1\n");
+
+    let run = repo.run(&["check", "--config", "missing.toml"]);
+    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
+    assert!(
+        run.stderr.starts_with("comment-lint: missing.toml: "),
+        "{}",
+        run.stderr
+    );
+
+    repo.write("bad.toml", "unknown = 1\n");
+    let run = repo.run(&["check", "--config", "bad.toml"]);
+    assert_eq!(run.code, 2);
+    assert!(
+        run.stderr.starts_with("comment-lint: bad.toml: "),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("unknown field `unknown`"),
+        "{}",
+        run.stderr
+    );
+
+    repo.write("regex.toml", "[rules.required-pattern]\npattern = '('\n");
+    let run = repo.run(&["list", "--config", "regex.toml"]);
+    assert_eq!(run.code, 2);
+    assert!(
+        run.stderr
+            .starts_with("comment-lint: rules.required-pattern.pattern: "),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn files_come_from_git_and_exclude_patterns() {
+    let repo = Repo::new();
+    repo.write("tracked.toml", "# tracked\n\nx = 1\n")
+        .write("gone.toml", "# gone\n\nx = 1\n")
+        .write(".gitignore", "ignored.toml\n")
+        .commit();
+    fs::remove_file(repo.dir().join("gone.toml")).unwrap();
+    repo.write("untracked.toml", "# untracked\n\nx = 1\n")
+        .write("ignored.toml", "# ignored\n\nx = 1\n")
+        .write("gen/a.toml", "# generated\n\nx = 1\n")
+        .write("deep/.terraform.lock.hcl", "# generated\n\nx = 1\n")
+        .write("notes.md", "<!-- note -->\n")
+        .write("main.rs", "// header\n\nfn main() {}\n")
+        .write(
+            "comment-lint.toml",
+            "exclude = ['gen/**', '**/.terraform.lock.hcl']\n",
+        );
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "tracked.toml:1:1: {HEADER} [file-header]\nuntracked.toml:1:1: {HEADER} [file-header]\n"
+        )
+    );
+}
+
+#[test]
+fn paths_limit_the_files() {
+    let repo = Repo::new();
+    repo.write("a.toml", "# a\n\nx = 1\n")
+        .write("sub/b.toml", "# b\n\nx = 1\n")
+        .write("sub/deep/c.yml", "# c\n\nx: 1\n");
+    assert_eq!(repo.run(&["check"]).stdout.lines().count(), 3);
+    let run = repo.run(&["check", "sub"]);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "sub/b.toml:1:1: {HEADER} [file-header]\nsub/deep/c.yml:1:1: {HEADER} [file-header]\n"
+        )
+    );
+    let run = repo.run(&["check", "a.toml", "./sub/deep/c.yml", "a.toml"]);
+    assert_eq!(
+        run.stdout,
+        format!("a.toml:1:1: {HEADER} [file-header]\nsub/deep/c.yml:1:1: {HEADER} [file-header]\n")
+    );
+}
+
+#[test]
+fn changed_since_keeps_comments_on_added_lines() {
+    let repo = Repo::new();
+    repo.write("old.toml", "# old header\n\nx = 1\n")
+        .write("grown.toml", "x = 1\n# a\n# b\ny = 2\n")
+        .write("edited.toml", "x = 1\ny = [1] # kept\nz = 3\n")
+        .commit();
+    repo.git(&["switch", "-q", "-c", "topic"]);
+    repo.write("grown.toml", "x = 1\n# a\n# b\n# c\ny = 2\n")
+        .write("edited.toml", "x = 1\ny = [1] # kept\nz = [3] # added\n")
+        .commit();
+    repo.git(&["switch", "-q", "main"]);
+    repo.write("main-only.toml", "# main header\n\nx = 1\n")
+        .commit();
+    repo.git(&["switch", "-q", "topic"]);
+    repo.write("new.toml", "# new header\n\nx = 1\n");
+
+    assert_eq!(repo.run(&["check"]).stdout.lines().count(), 5);
+    let run = repo.run(&["check", "--changed-since", "main"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "edited.toml:3:9: {TRAILING} [trailing-note]\ngrown.toml:2:1: comments are limited to 2 lines [max-lines]\nnew.toml:1:1: {HEADER} [file-header]\n"
+        )
+    );
+    let run = repo.run(&["list", "--changed-since", "main"]);
+    assert_eq!(
+        run.stdout,
+        "edited.toml:3: added\ngrown.toml:4: c\nnew.toml:1: new header\n"
+    );
+
+    let run = repo.run(&["check", "--changed-since", "HEAD"]);
+    assert_eq!(
+        run.stdout,
+        format!("new.toml:1:1: {HEADER} [file-header]\n")
+    );
+
+    let run = repo.run(&["check", "--changed-since", "HEAD", "./new.toml"]);
+    assert_eq!(
+        run.stdout,
+        format!("new.toml:1:1: {HEADER} [file-header]\n")
+    );
+    let absolute = repo.dir().join("new.toml");
+    let run = repo.run(&[
+        "list",
+        "--changed-since",
+        "HEAD",
+        absolute.to_str().unwrap(),
+    ]);
+    assert_eq!(run.stdout.lines().count(), 1);
+}
+
+#[test]
+fn changed_since_rejects_an_unknown_revision() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = 1\n").commit();
+    let run = repo.run(&["check", "--changed-since", "no-such-ref"]);
+    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
+    assert_eq!(run.stderr, "comment-lint: unknown revision: no-such-ref\n");
+}
+
+#[test]
+fn list_leaves_out_directives_and_allowed_notes() {
+    let repo = Repo::new();
+    repo.write(
+        "a.yml",
+        "permissions:\n  contents: read # checkout\nsteps:\n  # renovate: datasource=npm\n  - run: make # build\n  # keep this\n  - x: 1\n",
+    )
+    .write("b.php", "<?php\n/**\n * @return int\n * @throws E\n */\nfunction f() {}\n")
+    .write(
+        "comment-lint.toml",
+        "[[rules.trailing-note.allow]]\ncode = '^\\s*contents:\\s*read\\s*$'\n",
+    );
+    let run = repo.run(&["list"]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    assert_eq!(
+        run.stdout,
+        "a.yml:5: build\na.yml:6: keep this\nb.php:2: @return int @throws E\n"
+    );
+
+    let run = repo.run(&["list", "--all", "a.yml"]);
+    assert_eq!(
+        run.stdout,
+        "a.yml:2: checkout\na.yml:4: renovate: datasource=npm\na.yml:5: build\na.yml:6: keep this\n"
+    );
+
+    let run = repo.run(&["list", "--format", "json", "b.php"]);
+    let expected = serde_json::json!([{
+        "path": "b.php",
+        "line": 2,
+        "end_line": 5,
+        "column": 1,
+        "kind": "doc",
+        "trailing": false,
+        "code": "",
+        "text": "@return int\n@throws E"
+    }]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn list_keeps_notes_when_the_allowed_form_does_not_match_or_the_rule_is_off() {
+    let repo = Repo::new();
+    repo.write("a.yml", "a: 1 # one\nb: 2 # two\n").write(
+        "comment-lint.toml",
+        "[[rules.trailing-note.allow]]\ncode = '^[ab]: '\ntext = '^one$'\n",
+    );
+    assert_eq!(repo.run(&["list"]).stdout, "a.yml:2: two\n");
+    repo.write(
+        "comment-lint.toml",
+        "[rules.trailing-note]\nenabled = false\n[[rules.trailing-note.allow]]\ncode = '^[ab]: '\n",
+    );
+    assert_eq!(repo.run(&["list"]).stdout, "a.yml:1: one\na.yml:2: two\n");
+}
+
+#[test]
+fn explain_lists_and_describes_rules() {
+    let repo = Repo::new();
+    let run = repo.run(&["explain"]);
+    assert_eq!(run.code, 0);
+    let ids: Vec<&str> = run
+        .stdout
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "block-comment",
+            "docblock",
+            "file-header",
+            "max-lines",
+            "required-pattern",
+            "forbidden-pattern",
+            "trailing-note"
+        ]
+    );
+    assert!(
+        run.stdout
+            .contains("max-lines         Consecutive line comments"),
+        "{}",
+        run.stdout
+    );
+
+    let run = repo.run(&["explain", "max-lines"]);
+    assert_eq!(run.code, 0);
+    assert!(
+        run.stdout
+            .starts_with("max-lines\n\nConsecutive line comments"),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("max (default 2)"), "{}", run.stdout);
+
+    let run = repo.run(&["explain", "nope"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (2, "", "comment-lint: unknown rule: nope\n")
+    );
+}
+
+#[test]
+fn unreadable_files_exit_with_two_after_reporting_the_rest() {
+    let repo = Repo::new();
+    repo.write("a.toml", "# header\n\nx = 1\n")
+        .write("b.toml", [0xff, 0xfe, b'\n']);
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 2);
+    assert_eq!(run.stdout, format!("a.toml:1:1: {HEADER} [file-header]\n"));
+    assert!(
+        run.stderr.starts_with("comment-lint: b.toml: "),
+        "{}",
+        run.stderr
+    );
+
+    let run = repo.run(&["list"]);
+    assert_eq!((run.code, run.stdout.as_str()), (2, "a.toml:1: header\n"));
+
+    fs::remove_file(repo.dir().join("a.toml")).unwrap();
+    assert_eq!(repo.run(&["check"]).code, 2);
+}
+
+#[test]
+fn syntax_errors_are_warned_about() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = = 1 # note\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(
+        run.stderr.lines().next(),
+        Some("comment-lint: a.toml: syntax error, comments may be incomplete")
+    );
+}
+
+#[test]
+fn running_outside_a_repository_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_comment-lint"))
+        .arg("check")
+        .current_dir(root.path())
+        .env("GIT_CEILING_DIRECTORIES", root.path().parent().unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("comment-lint: git failed: "));
+}
+
+#[test]
+fn usage_errors_exit_with_two() {
+    let repo = Repo::new();
+    assert_eq!(repo.run(&[]).code, 2);
+    assert_eq!(repo.run(&["check", "--format", "xml"]).code, 2);
+    assert_eq!(
+        repo.run(&["--version"]).stdout,
+        format!("comment-lint {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
