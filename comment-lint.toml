@@ -1,0 +1,3 @@
+[[rules.trailing-note.allow]]
+code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'
+text = '^v?\d+(\.\d+)*$'

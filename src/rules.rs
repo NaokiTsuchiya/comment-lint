@@ -1,0 +1,371 @@
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use crate::config::{Docblock, ForbiddenPattern, Settings, TrailingNote};
+use crate::extract::{Comment, Kind};
+use crate::language::Language;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Violation {
+    pub line: usize,
+    #[serde(skip)]
+    pub end_line: usize,
+    pub column: usize,
+    pub rule: &'static str,
+    pub message: String,
+}
+
+pub struct RuleInfo {
+    pub id: &'static str,
+    pub summary: &'static str,
+    pub detail: &'static str,
+}
+
+const BLOCK_COMMENT: &str = "block-comment";
+const DOCBLOCK: &str = "docblock";
+const FILE_HEADER: &str = "file-header";
+const MAX_LINES: &str = "max-lines";
+const REQUIRED_PATTERN: &str = "required-pattern";
+const FORBIDDEN_PATTERN: &str = "forbidden-pattern";
+const TRAILING_NOTE: &str = "trailing-note";
+
+pub const RULES: [RuleInfo; 7] = [
+    RuleInfo {
+        id: BLOCK_COMMENT,
+        summary: "Block comments (/* */) are not allowed.",
+        detail: "Reports every /* */ comment. Docblocks (/** */) in PHP, JavaScript and TypeScript are left to the docblock rule.\n\nOptions: enabled, message.",
+    },
+    RuleInfo {
+        id: DOCBLOCK,
+        summary: "Docblocks may hold allowed tags only, not descriptions.",
+        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag.\n\nOptions: enabled, message, tags (a trailing * matches any suffix; replaces the default list).",
+    },
+    RuleInfo {
+        id: FILE_HEADER,
+        summary: "A comment at the top of a file, detached from code, is not allowed.",
+        detail: "Reports line comments that come before the first code and are followed by a blank line or the end of the file. A comment directly above the first code is not a header.\n\nOptions: enabled, message.",
+    },
+    RuleInfo {
+        id: MAX_LINES,
+        summary: "Consecutive line comments are limited to a number of lines.",
+        detail: "Reports a run of standalone line comments longer than max. The comment lines right above a tool directive are counted the same way.\n\nOptions: enabled, message, max (default 2).",
+    },
+    RuleInfo {
+        id: REQUIRED_PATTERN,
+        summary: "A standalone comment must match a pattern.",
+        detail: "Reports a run of standalone line comments in which no line matches pattern. The comment lines right above a tool directive are exempt. Off until pattern is set.\n\nOptions: enabled, message, pattern (regex).",
+    },
+    RuleInfo {
+        id: FORBIDDEN_PATTERN,
+        summary: "A comment must not match any of the patterns.",
+        detail: "Reports every comment, tool directives included, that matches one of patterns. A match that lies inside a match of except is ignored. Off until patterns is set.\n\nOptions: enabled, message, patterns (regex list), except (regex list).",
+    },
+    RuleInfo {
+        id: TRAILING_NOTE,
+        summary: "A trailing comment must be a short note right after a literal value.",
+        detail: "Reports a line comment that follows code unless the code ends with a string or number literal (a trailing , or ; is fine) and the note is at most max-length characters and matches none of forbidden. A line whose code matches allow.code is exempt; with allow.text the note must match it.\n\nOptions: enabled, message, max-length (default 60), forbidden (regex list), allow (list of code, text, message).",
+    },
+];
+
+pub fn check(
+    source: &str,
+    language: Language,
+    comments: &[Comment],
+    settings: &Settings,
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for comment in comments {
+        inspect(comment, settings, &mut violations);
+    }
+    inspect_groups(source, language, comments, settings, &mut violations);
+    violations.sort_by_key(|violation| (violation.line, violation.column));
+    violations
+}
+
+fn violation(comment: &Comment, rule: &'static str, message: String) -> Violation {
+    Violation {
+        line: comment.line,
+        end_line: comment.end_line,
+        column: comment.column,
+        rule,
+        message,
+    }
+}
+
+fn message(custom: &Option<String>, default: impl FnOnce() -> String) -> String {
+    custom.clone().unwrap_or_else(default)
+}
+
+fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violation>) {
+    if let Some(found) = settings
+        .forbidden_pattern
+        .as_ref()
+        .and_then(|rule| forbidden(comment, rule))
+    {
+        violations.push(violation(comment, FORBIDDEN_PATTERN, found));
+    }
+    if settings.directives.is_match(&comment.text) {
+        return;
+    }
+    let found = match comment.kind {
+        Kind::Block => settings.block_comment.as_ref().map(|rule| {
+            (
+                BLOCK_COMMENT,
+                message(&rule.message, || {
+                    "block comments are not allowed".to_string()
+                }),
+            )
+        }),
+        Kind::Doc => settings
+            .docblock
+            .as_ref()
+            .and_then(|rule| docblock(&comment.text, rule))
+            .map(|found| (DOCBLOCK, found)),
+        Kind::Line if comment.trailing => settings
+            .trailing_note
+            .as_ref()
+            .and_then(|rule| trailing(comment, rule))
+            .map(|found| (TRAILING_NOTE, found)),
+        Kind::Line => None,
+    };
+    if let Some((rule, found)) = found {
+        violations.push(violation(comment, rule, found));
+    }
+}
+
+fn forbidden(comment: &Comment, rule: &ForbiddenPattern) -> Option<String> {
+    let excepted: Vec<(usize, usize)> = rule
+        .except
+        .iter()
+        .flat_map(|pattern| pattern.find_iter(&comment.text))
+        .map(|found| (found.start(), found.end()))
+        .collect();
+    let pattern = rule.patterns.iter().find(|pattern| {
+        pattern.find_iter(&comment.text).any(|found| {
+            !excepted
+                .iter()
+                .any(|&(start, end)| start <= found.start() && found.end() <= end)
+        })
+    })?;
+    Some(message(&rule.message, || {
+        format!("comment matches the forbidden pattern `{pattern}`")
+    }))
+}
+
+fn docblock(text: &str, rule: &Docblock) -> Option<String> {
+    let mut depth = 0i32;
+    for line in text.lines().map(str::trim) {
+        if depth > 0 {
+            depth = (depth + bracket_balance(line)).max(0);
+            continue;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        let Some(tag) = tag_name(line) else {
+            return Some(message(&rule.message, || {
+                "docblocks may hold tags only, not descriptions".to_string()
+            }));
+        };
+        if !rule.allows(tag) {
+            return Some(message(&rule.message, || {
+                format!("docblock tag @{tag} is not in the allowed tags")
+            }));
+        }
+        depth = bracket_balance(line).max(0);
+    }
+    None
+}
+
+fn tag_name(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("{@").or_else(|| line.strip_prefix('@'))?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| &rest[..end])
+}
+
+fn bracket_balance(line: &str) -> i32 {
+    let mut balance = 0;
+    let mut previous = ' ';
+    for c in line.chars() {
+        match c {
+            '{' | '[' | '(' | '<' => balance += 1,
+            '}' | ']' | ')' => balance -= 1,
+            '>' if previous != '=' && previous != '-' => balance -= 1,
+            _ => {}
+        }
+        previous = c;
+    }
+    balance
+}
+
+fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
+    if rule
+        .allow
+        .iter()
+        .any(|allow| allow.permits(&comment.code, &comment.text))
+    {
+        return None;
+    }
+    if let Some(allow) = rule
+        .allow
+        .iter()
+        .find(|allow| allow.code.is_match(&comment.code))
+    {
+        let default = || "the comment on this line does not match the allowed form".to_string();
+        return Some(
+            allow
+                .message
+                .clone()
+                .or_else(|| rule.message.clone())
+                .unwrap_or_else(default),
+        );
+    }
+    if !comment.after_literal {
+        return Some(message(&rule.message, || {
+            "a trailing comment is allowed only right after a string or number literal".to_string()
+        }));
+    }
+    let too_long = comment.text.chars().count() > rule.max_length;
+    if too_long
+        || rule
+            .forbidden
+            .iter()
+            .any(|pattern| pattern.is_match(&comment.text))
+    {
+        return Some(message(&rule.message, || {
+            format!(
+                "keep a note on a value to a few words ({} characters at most)",
+                rule.max_length
+            )
+        }));
+    }
+    None
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    Header,
+    DirectiveReason,
+    Code,
+}
+
+fn inspect_groups(
+    source: &str,
+    language: Language,
+    comments: &[Comment],
+    settings: &Settings,
+    violations: &mut Vec<Violation>,
+) {
+    let mut standalone: HashMap<usize, &Comment> = HashMap::new();
+    for comment in comments.iter().filter(|comment| !comment.trailing) {
+        standalone.entry(comment.line).or_insert(comment);
+    }
+
+    let lines: Vec<&str> = source.lines().collect();
+    let mut group: Vec<&Comment> = Vec::new();
+    let mut seen_code = false;
+    let mut index = 0;
+    while index < lines.len() {
+        if let Some(comment) = standalone.get(&(index + 1)) {
+            if settings.directives.is_match(&comment.text) {
+                flush(&mut group, Placement::DirectiveReason, settings, violations);
+            } else if comment.kind == Kind::Line {
+                group.push(comment);
+            } else {
+                flush(&mut group, Placement::Code, settings, violations);
+            }
+            index = comment.end_line.max(index + 1);
+            continue;
+        }
+        let line = lines[index];
+        let blank = line.trim().is_empty();
+        let placement = if !seen_code && blank {
+            Placement::Header
+        } else {
+            Placement::Code
+        };
+        flush(&mut group, placement, settings, violations);
+        if !blank && !is_preamble(language, index, line) {
+            seen_code = true;
+        }
+        index += 1;
+    }
+    let placement = if seen_code {
+        Placement::Code
+    } else {
+        Placement::Header
+    };
+    flush(&mut group, placement, settings, violations);
+}
+
+fn is_preamble(language: Language, index: usize, line: &str) -> bool {
+    match language {
+        Language::Php => line.trim() == "<?php",
+        Language::TypeScript | Language::Tsx | Language::JavaScript => {
+            index == 0 && line.starts_with("#!")
+        }
+        Language::Yaml => line.trim() == "---",
+        Language::Hcl | Language::Toml => false,
+    }
+}
+
+fn flush(
+    group: &mut Vec<&Comment>,
+    placement: Placement,
+    settings: &Settings,
+    violations: &mut Vec<Violation>,
+) {
+    let (Some(first), Some(last)) = (group.first(), group.last()) else {
+        return;
+    };
+    if let Some((rule, found)) = group_violation(group, placement, settings) {
+        violations.push(Violation {
+            line: first.line,
+            end_line: last.end_line,
+            column: first.column,
+            rule,
+            message: found,
+        });
+    }
+    group.clear();
+}
+
+fn group_violation(
+    group: &[&Comment],
+    placement: Placement,
+    settings: &Settings,
+) -> Option<(&'static str, String)> {
+    if let (Placement::Header, Some(rule)) = (placement, &settings.file_header) {
+        let default =
+            || "a comment at the top of a file, detached from code, is not allowed".to_string();
+        return Some((FILE_HEADER, message(&rule.message, default)));
+    }
+    if let Some(rule) = settings
+        .max_lines
+        .as_ref()
+        .filter(|rule| group.len() > rule.max)
+    {
+        let default = || format!("comments are limited to {} lines", rule.max);
+        return Some((MAX_LINES, message(&rule.message, default)));
+    }
+    let rule = settings
+        .required_pattern
+        .as_ref()
+        .filter(|_| placement != Placement::DirectiveReason)?;
+    if group
+        .iter()
+        .any(|comment| rule.pattern.is_match(&comment.text))
+    {
+        return None;
+    }
+    let default = || {
+        format!(
+            "comment does not match the required pattern `{}`",
+            rule.pattern
+        )
+    };
+    Some((REQUIRED_PATTERN, message(&rule.message, default)))
+}

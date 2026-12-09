@@ -1,0 +1,300 @@
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug)]
+pub struct GitError(String);
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for GitError {}
+
+fn git<I, S>(args: I) -> Result<String, GitError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let output = Command::new("git")
+        .args(args)
+        .output()
+        .map_err(|error| GitError(format!("failed to run git: {error}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(GitError(format!("git failed: {}", stderr.trim())));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn nul_separated(output: &str) -> impl Iterator<Item = PathBuf> + '_ {
+    output
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn list_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, GitError> {
+    let mut args: Vec<&OsStr> = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+    ]
+    .iter()
+    .map(OsStr::new)
+    .collect();
+    args.extend(paths.iter().map(|path| path.as_os_str()));
+    let mut files: Vec<PathBuf> = nul_separated(&git(args)?).collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lines {
+    All,
+    Ranges(Vec<(usize, usize)>),
+}
+
+#[derive(Debug, Default)]
+pub struct Added(HashMap<PathBuf, Lines>);
+
+impl Added {
+    pub fn since(reference: &str) -> Result<Self, GitError> {
+        let commit = format!("{reference}^{{commit}}");
+        git([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &commit,
+        ])
+        .map_err(|_| GitError(format!("unknown revision: {reference}")))?;
+        let base = git(["merge-base", "HEAD", reference])
+            .map(|output| output.trim().to_string())
+            .unwrap_or_else(|_| reference.to_string());
+        let diff = git([
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--relative",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "-U0",
+            &base,
+            "--",
+        ])?;
+        let mut files: HashMap<PathBuf, Lines> = parse_added(&diff)
+            .into_iter()
+            .map(|(path, ranges)| (path, Lines::Ranges(ranges)))
+            .collect();
+        let untracked = git(["ls-files", "-z", "--others", "--exclude-standard"])?;
+        files.extend(nul_separated(&untracked).map(|path| (path, Lines::All)));
+        Ok(Self(files))
+    }
+
+    pub fn touches(&self, path: &Path, first: usize, last: usize) -> bool {
+        match self.0.get(&normalize(path)) {
+            None => false,
+            Some(Lines::All) => true,
+            Some(Lines::Ranges(ranges)) => ranges
+                .iter()
+                .any(|&(start, end)| start <= last && first <= end),
+        }
+    }
+}
+
+fn normalize(path: &Path) -> PathBuf {
+    let relative = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| path.strip_prefix(cwd).ok())
+        .unwrap_or(path);
+    relative
+        .components()
+        .filter(|component| !matches!(component, Component::CurDir))
+        .collect()
+}
+
+pub fn parse_added(diff: &str) -> HashMap<PathBuf, Vec<(usize, usize)>> {
+    let mut added: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
+    let mut current: Option<PathBuf> = None;
+    let mut body = 0;
+    for line in diff.lines() {
+        if body > 0 {
+            if !line.starts_with('\\') {
+                body -= 1;
+            }
+            continue;
+        }
+        if line.starts_with("diff --git ") {
+            current = None;
+        } else if let Some(name) = line.strip_prefix("+++ ") {
+            current = destination(name);
+        } else if let Some((old, start, count)) = hunk(line) {
+            body = old + count;
+            if let (Some(path), true) = (&current, count > 0) {
+                added
+                    .entry(path.clone())
+                    .or_default()
+                    .push((start, start + count - 1));
+            }
+        }
+    }
+    added
+}
+
+fn destination(name: &str) -> Option<PathBuf> {
+    let name = name.strip_suffix('\t').unwrap_or(name);
+    let name = match name
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        Some(quoted) => unquote(quoted)?,
+        None => name.to_string(),
+    };
+    name.strip_prefix("b/").map(PathBuf::from)
+}
+
+fn unquote(quoted: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(quoted.len());
+    let mut rest = quoted.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        bytes.push(match rest.next()? {
+            b'a' => 0x07,
+            b'b' => 0x08,
+            b'f' => 0x0c,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'v' => 0x0b,
+            first @ b'0'..=b'3' => {
+                let second = rest.next().filter(u8::is_ascii_digit)?;
+                let third = rest.next().filter(u8::is_ascii_digit)?;
+                (first - b'0') * 64 + (second - b'0') * 8 + (third - b'0')
+            }
+            literal => literal,
+        });
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn hunk(line: &str) -> Option<(usize, usize, usize)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(" +")?;
+    let (new, _) = rest.split_once(" @@")?;
+    let (_, old_count) = range(old)?;
+    let (start, count) = range(new)?;
+    Some((old_count, start, count))
+}
+
+fn range(text: &str) -> Option<(usize, usize)> {
+    match text.split_once(',') {
+        Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
+        None => Some((text.parse().ok()?, 1)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ranges(diff: &str, path: &str) -> Vec<(usize, usize)> {
+        parse_added(diff)
+            .remove(Path::new(path))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn collects_added_ranges_per_file() {
+        let diff = "\
+diff --git a/a.ts b/a.ts
+index 1..2 100644
+--- a/a.ts
++++ b/a.ts
+@@ -3 +3,2 @@ fn
+-old
++new
++more
+@@ -10,0 +12 @@
++one
+diff --git a/b.yml b/b.yml
+--- a/b.yml
++++ b/b.yml
+@@ -5,2 +4,0 @@
+-gone
+-gone
+";
+        assert_eq!(ranges(diff, "a.ts"), [(3, 4), (12, 12)]);
+        assert_eq!(ranges(diff, "b.yml"), []);
+    }
+
+    #[test]
+    fn body_lines_that_look_like_headers_stay_in_the_hunk() {
+        let diff = "\
+diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -1,2 +1,2 @@
+--- a/old.ts
+-@@ -9 +9 @@
++++ b/other.ts
++@@ -7 +7 @@
+\\ No newline at end of file
+@@ -8,0 +9 @@
++x
+";
+        let added = parse_added(diff);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[Path::new("a.ts")], [(1, 2), (9, 9)]);
+    }
+
+    #[test]
+    fn skips_deleted_files() {
+        let diff = "\
+diff --git a/a.ts b/a.ts
+deleted file mode 100644
+--- a/a.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+";
+        assert!(parse_added(diff).is_empty());
+    }
+
+    #[test]
+    fn reads_names_with_spaces_and_quotes() {
+        let diff = "\
+diff --git a/my file.ts b/my file.ts
+--- a/my file.ts\t
++++ b/my file.ts\t
+@@ -0,0 +1 @@
++x
+diff --git \"a/q\\\"uote\\t.ts\" \"b/q\\\"uote\\t.ts\"
+--- \"a/q\\\"uote\\t.ts\"
++++ \"b/q\\\"uote\\t.ts\"
+@@ -0,0 +1 @@
++x
+diff --git \"a/\\343\\201\\202.ts\" \"b/\\343\\201\\202.ts\"
+--- \"a/\\343\\201\\202.ts\"
++++ \"b/\\343\\201\\202.ts\"
+@@ -0,0 +2 @@
++x
+";
+        assert_eq!(ranges(diff, "my file.ts"), [(1, 1)]);
+        assert_eq!(ranges(diff, "q\"uote\t.ts"), [(1, 1)]);
+        assert_eq!(ranges(diff, "あ.ts"), [(2, 2)]);
+    }
+}

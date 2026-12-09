@@ -1,0 +1,86 @@
+# comment-lint
+
+Lint and list code comments. One binary, no runtime.
+
+It reads PHP, TypeScript, JavaScript, YAML, HCL (Terraform) and TOML with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment.
+
+The default stance: a comment is allowed only when it is a short constraint next to code, a short note on a literal value, or something a tool reads. There is no inline ignore.
+
+## Install
+
+```sh
+cargo install --git https://github.com/NaokiTsuchiya/comment-lint
+```
+
+## Usage
+
+```sh
+comment-lint check                        # every file git knows under the current directory
+comment-lint check src --format github    # annotations for GitHub Actions
+comment-lint check --changed-since origin/main
+comment-lint list --changed-since origin/main --format json
+comment-lint explain trailing-note
+```
+
+`check` exits with 0 when clean, 1 on violations and 2 on a usage, config or read error.
+
+`list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given.
+
+`--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included.
+
+## Rules
+
+| Rule | Reports | Default |
+| --- | --- | --- |
+| `block-comment` | `/* */` comments | on |
+| `docblock` | a `/** */` comment with prose or a tag outside the allowed list (PHP, JS, TS) | on |
+| `file-header` | a comment before the first code, detached by a blank line | on |
+| `max-lines` | a run of standalone line comments longer than `max` | on, 2 lines |
+| `required-pattern` | a run of standalone line comments in which no line matches `pattern` | off until set |
+| `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
+| `trailing-note` | a trailing comment that does not follow a string or number literal, or is too long | on, 60 characters |
+
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan-ignore`, `tflint-ignore:`, `trivy:ignore`, `renovate:` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+
+## Configuration
+
+`comment-lint.toml` or `.comment-lint.toml` in the current directory, or `--config FILE`. Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
+
+```toml
+exclude = ["**/.terraform.lock.hcl"]
+
+[directives]
+extra = ['^mytool:']
+
+[rules.max-lines]
+max = 2
+
+[rules.required-pattern]
+pattern = '\b(must not|do not|never)\b'
+message = "say what must not change, and why"
+
+[rules.forbidden-pattern]
+patterns = ['\b(previously|formerly|used to)\b']
+except = ['used to it']
+
+[rules.trailing-note]
+max-length = 60
+forbidden = ['\.$']
+
+[[rules.trailing-note.allow]]
+code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'
+text = '^v?\d+(\.\d+)*$'
+message = "only a version goes next to a pinned action"
+
+[rules.docblock]
+tags = ["param", "return", "var", "throws", "template", "phpstan-*", "psalm-*"]
+
+[rules.block-comment]
+enabled = false
+```
+
+Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
+
+## License
+
+MIT

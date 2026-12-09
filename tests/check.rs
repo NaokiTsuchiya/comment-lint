@@ -1,0 +1,404 @@
+use comment_lint::config::{Config, Settings};
+use comment_lint::extract::extract;
+use comment_lint::language::Language;
+use comment_lint::rules::check;
+
+const STRICT: &str = r#"
+[rules.required-pattern]
+pattern = 'ないこと'
+
+[rules.forbidden-pattern]
+patterns = ['以前は|かつて|当初|従来|実測|旧']
+except = ['復旧']
+
+[rules.trailing-note]
+forbidden = ['。']
+
+[[rules.trailing-note.allow]]
+code = '^\s*(actions|contents|id-token|pull-requests):\s*(read|write|none)\s*$'
+
+[[rules.trailing-note.allow]]
+code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'
+text = '^v?\d+(\.\d+)*$'
+message = "version only"
+"#;
+
+const SHA: &str = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+
+fn settings(config: &str) -> Settings {
+    Config::parse(config).unwrap().compile().unwrap()
+}
+
+fn found_with(config: &str, source: &str, language: Language) -> Vec<(usize, &'static str)> {
+    let extraction = extract(source, language);
+    assert!(!extraction.syntax_error, "{source}");
+    check(source, language, &extraction.comments, &settings(config))
+        .into_iter()
+        .map(|violation| (violation.line, violation.rule))
+        .collect()
+}
+
+fn found(source: &str, language: Language) -> Vec<(usize, &'static str)> {
+    found_with(STRICT, source, language)
+}
+
+#[test]
+fn constraint_comment_up_to_two_lines_passes() {
+    let source = "resource \"a\" \"b\" {\n  # depends_on を外さないこと。削除時に attachment を先に消さないと、\n  # assignment が不整合になる。\n  depends_on = []\n}\n";
+    assert_eq!(found(source, Language::Hcl), []);
+}
+
+#[test]
+fn prose_comment_needs_the_required_pattern() {
+    assert_eq!(
+        found("a = 1\n# デプロイに必要。\nb = 2\n", Language::Hcl),
+        [(2, "required-pattern")]
+    );
+    assert_eq!(
+        found("a();\n// 結果を取得する\nb();\n", Language::TypeScript),
+        [(2, "required-pattern")]
+    );
+    assert_eq!(
+        found("a = 1\n# 説明", Language::Toml),
+        [(2, "required-pattern")]
+    );
+}
+
+#[test]
+fn groups_are_limited_to_two_lines_and_split_by_blank_lines() {
+    assert_eq!(
+        found(
+            "a = 1\n# x を外さないこと。\n# 理由 1\n# 理由 2\nb = 2\n",
+            Language::Hcl
+        ),
+        [(2, "max-lines")]
+    );
+    assert_eq!(
+        found(
+            "a = 1\n# x を外さないこと。\n\n# y を消さないこと。\n# 理由\nb = 2\n",
+            Language::Hcl
+        ),
+        []
+    );
+}
+
+#[test]
+fn file_header_is_reported_even_in_the_required_form() {
+    assert_eq!(
+        found("# この設定を変えないこと。\n\na = 1\n", Language::Hcl),
+        [(1, "file-header")]
+    );
+    assert_eq!(found("# 全体の説明\n", Language::Hcl), [(1, "file-header")]);
+    assert_eq!(found("# 全体の説明", Language::Hcl), [(1, "file-header")]);
+    assert_eq!(
+        found("# 全体の説明\n   \na = 1\n", Language::Hcl),
+        [(1, "file-header")]
+    );
+    assert_eq!(
+        found("  \n# 全体の説明\n\na = 1\n", Language::Hcl),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "# x を外さないこと。理由。\nprovider \"google\" {}\n",
+            Language::Hcl
+        ),
+        []
+    );
+}
+
+#[test]
+fn preamble_lines_do_not_hide_a_file_header() {
+    assert_eq!(
+        found(
+            "<?php\n// 全体の説明\n\ndeclare(strict_types=1);\n",
+            Language::Php
+        ),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "#!/usr/bin/env node\n// 全体の説明\n\nmain();\n",
+            Language::JavaScript
+        ),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found("---\n# 全体の説明\n\na: 1\n", Language::Yaml),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "<?php\n\ndeclare(strict_types=1);\n// x しないこと。\nf();\n",
+            Language::Php
+        ),
+        []
+    );
+}
+
+#[test]
+fn directives_and_their_reason_lines_pass() {
+    let source =
+        "secrets:\n  # 全 job から読める値。\n  # jactionlint ignore=secrets-outside-env\n  X: y\n";
+    assert_eq!(found(source, Language::Yaml), []);
+    let source = "#trivy:ignore:AVD-AWS-0089\nresource \"a\" \"b\" {}\nx = 1 # tflint-ignore: terraform_unused_declarations\n";
+    assert_eq!(found(source, Language::Hcl), []);
+    assert_eq!(
+        found(
+            "a = 1\n# 1\n# 2\n# 3\n# trivy:ignore:AVD-AWS-0089\nb = 2\n",
+            Language::Hcl
+        ),
+        [(2, "max-lines")]
+    );
+}
+
+#[test]
+fn trailing_notes_follow_literals_only() {
+    let source = "x = {\n  ids = [\"12345678\"] # x\n  max = \"7776000s\" # 90 days\n  retries = 3 # 回\n  list = [\n    \"12345678\", # bot\n  ]\n  timeout = 1000 # ms\n}\n";
+    assert_eq!(found(source, Language::Hcl), [(2, "trailing-note")]);
+    assert_eq!(
+        found("run: make # ビルドする\n", Language::Yaml),
+        [(1, "trailing-note")]
+    );
+    assert_eq!(
+        found("name: 'ab' # bot\nretries: 30 # 回\n", Language::Yaml),
+        []
+    );
+    assert_eq!(
+        found(
+            "const a = {\n  retries: 3,// 回\n};\nconst b = 60; // 秒\n",
+            Language::TypeScript
+        ),
+        []
+    );
+    assert_eq!(
+        found(
+            "interface A {\n  timeout: number; // ミリ秒\n}\n",
+            Language::TypeScript
+        ),
+        [(2, "trailing-note")]
+    );
+    assert_eq!(
+        found(
+            "<?php\nconst A = 60; // 秒\n$b = ['k' => 'v', // 注記\n];\n$c = f(); // 呼ぶ\n",
+            Language::Php
+        ),
+        [(5, "trailing-note")]
+    );
+}
+
+#[test]
+fn trailing_notes_stay_short() {
+    assert_eq!(
+        found(&format!("x = 1 # {}\n", "a".repeat(60)), Language::Toml),
+        []
+    );
+    assert_eq!(
+        found(&format!("x = 1 # {}\n", "a".repeat(61)), Language::Toml),
+        [(1, "trailing-note")]
+    );
+    assert_eq!(
+        found(
+            "x = \"1\" # これは取得方法を説明する長い文です。\n",
+            Language::Toml
+        ),
+        [(1, "trailing-note")]
+    );
+}
+
+#[test]
+fn allowed_lines_take_any_note_or_only_the_given_form() {
+    let ok = format!(
+        "permissions:\n  contents: read # checkout\nsteps:\n  - uses: actions/checkout@{SHA} # v7.0.1\n  -   uses: actions/checkout@{SHA}  # 7.0.1\n"
+    );
+    assert_eq!(found(&ok, Language::Yaml), []);
+    assert_eq!(
+        found("foo-contents: read # x\n", Language::Yaml),
+        [(1, "trailing-note")]
+    );
+    assert_eq!(
+        found("contents: readonly # x\n", Language::Yaml),
+        [(1, "trailing-note")]
+    );
+    let extraction_source = format!("- uses: actions/checkout@{SHA} # latest v7\n");
+    let extraction = extract(&extraction_source, Language::Yaml);
+    let violations = check(
+        &extraction_source,
+        Language::Yaml,
+        &extraction.comments,
+        &settings(STRICT),
+    );
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].message, "version only");
+}
+
+#[test]
+fn forbidden_patterns_apply_to_every_comment_but_skip_exceptions() {
+    assert_eq!(
+        found("a = 1\n# 旧設定から消さないこと。\nb = 2\n", Language::Hcl),
+        [(2, "forbidden-pattern")]
+    );
+    assert_eq!(
+        found("a = 1\n# 復旧手順を消さないこと。\nb = 2\n", Language::Hcl),
+        []
+    );
+    assert_eq!(
+        found(
+            "a = 1\n# 復旧手順の旧構成を消さないこと。\nb = 2\n",
+            Language::Hcl
+        ),
+        [(2, "forbidden-pattern")]
+    );
+    assert_eq!(
+        found(
+            "a = 1\n# trivy:ignore:AVD-AWS-0089 従来どおり\nb = 2\n",
+            Language::Hcl
+        ),
+        [(2, "forbidden-pattern")]
+    );
+}
+
+#[test]
+fn violations_come_in_line_order() {
+    assert_eq!(
+        found("a = 1\n# 説明\n# 旧構成\nb = c # x\n", Language::Hcl),
+        [
+            (2, "required-pattern"),
+            (3, "forbidden-pattern"),
+            (4, "trailing-note")
+        ]
+    );
+}
+
+#[test]
+fn block_comments_are_reported() {
+    assert_eq!(
+        found("a();\n/* x しないこと。 */\nb();\n", Language::TypeScript),
+        [(2, "block-comment")]
+    );
+    assert_eq!(
+        found("a = 1\n/** x */\nb = 2\n", Language::Hcl),
+        [(2, "block-comment")]
+    );
+    assert_eq!(
+        found("f(/* x */ 1);\n", Language::JavaScript),
+        [(1, "block-comment")]
+    );
+}
+
+#[test]
+fn docblocks_hold_allowed_tags_only() {
+    let ok = "<?php\nfinal class A\n{\n    /**\n     * @param array{\n     *     id: int,\n     *     tags: list<string>,\n     * } $row\n     * @return callable(int): string\n     *\n     * @phpstan-assert !null $row\n     */\n    public function f(array $row): callable {}\n\n    /** {@inheritDoc} */\n    public function g(): void {}\n}\n";
+    assert_eq!(found(ok, Language::Php), []);
+    assert_eq!(
+        found(
+            "<?php\n/**\n * 行を返す。\n *\n * @return int\n */\nfunction f() {}\n",
+            Language::Php
+        ),
+        [(2, "docblock")]
+    );
+    assert_eq!(
+        found(
+            "<?php\n/** @author someone */\nfunction f() {}\n",
+            Language::Php
+        ),
+        [(2, "docblock")]
+    );
+    assert_eq!(
+        found(
+            "<?php\n/**\n * @param array{\n *     id: int,\n * } $row\n * 説明\n */\nfunction f() {}\n",
+            Language::Php
+        ),
+        [(2, "docblock")]
+    );
+    let jsdoc = "/**\n * @param {{\n *   cb: (x: number) => void,\n * }} options\n * @returns {Promise<void>}\n */\nexport function f(options) {}\nconst x = /** @type {Foo} */ (y);\n";
+    assert_eq!(found(jsdoc, Language::JavaScript), []);
+    assert_eq!(
+        found(
+            "/** @phpstan-ignore-next-line */\nf();\n",
+            Language::TypeScript
+        ),
+        []
+    );
+}
+
+#[test]
+fn docblock_tags_can_be_replaced() {
+    let config = "[rules.docblock]\ntags = ['author', 'x-*']\n";
+    assert_eq!(
+        found_with(
+            config,
+            "<?php\n/**\n * @author a\n * @x-y z\n */\nf();\n",
+            Language::Php
+        ),
+        []
+    );
+    assert_eq!(
+        found_with(config, "<?php\n/** @param int $a */\nf();\n", Language::Php),
+        [(2, "docblock")]
+    );
+}
+
+#[test]
+fn defaults_leave_pattern_rules_off() {
+    assert_eq!(
+        found_with("", "a = 1\n# 説明\n# 旧構成\nb = 2\n", Language::Toml),
+        []
+    );
+    assert_eq!(
+        found_with(
+            "",
+            "# header\n\na = 1\n# 1\n# 2\n# 3\nb = 2 # note\n",
+            Language::Toml
+        ),
+        [(1, "file-header"), (4, "max-lines")]
+    );
+}
+
+#[test]
+fn rules_can_be_disabled_and_messages_replaced() {
+    let config = "[rules.file-header]\nenabled = false\n[rules.block-comment]\nmessage = 'no blocks'\n[rules.max-lines]\nmax = 1\n";
+    let source = "// header\n\n/* b */\n// 1\n// 2\na();\n";
+    let extraction = extract(source, Language::TypeScript);
+    let violations = check(
+        source,
+        Language::TypeScript,
+        &extraction.comments,
+        &settings(config),
+    );
+    let found: Vec<(usize, &str, &str)> = violations
+        .iter()
+        .map(|v| (v.line, v.rule, v.message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (3, "block-comment", "no blocks"),
+            (4, "max-lines", "comments are limited to 1 lines")
+        ]
+    );
+}
+
+#[test]
+fn config_errors_are_reported() {
+    assert!(Config::parse("unknown = 1").is_err());
+    assert!(Config::parse("[rules.max-lines]\nmaxx = 1").is_err());
+    assert!(
+        Config::parse("[rules.required-pattern]\npattern = '('")
+            .unwrap()
+            .compile()
+            .is_err()
+    );
+    assert!(
+        Config::parse("[rules.forbidden-pattern]\npatterns = ['(?<!a)b']")
+            .unwrap()
+            .compile()
+            .is_err()
+    );
+    assert!(
+        Config::parse("exclude = ['a/**/[']")
+            .unwrap()
+            .compile()
+            .is_err()
+    );
+}
