@@ -11,6 +11,8 @@ workflows:
     '.github/workflows/mutants.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347'
+    '.github/workflows/random-seed.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'

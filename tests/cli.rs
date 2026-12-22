@@ -797,3 +797,20 @@ fn usage_errors_exit_with_two() {
         format!("comment-lint {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_path_exits_with_two_when_stderr_cannot_be_written() {
+    let repo = Repo::new();
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let status = repo
+        .command(env!("CARGO_BIN_EXE_comment-lint"))
+        .args(["check", "missing.toml"])
+        .stderr(full)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(2));
+}
