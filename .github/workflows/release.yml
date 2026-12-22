@@ -26,7 +26,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
         id: release
 
   upload:
@@ -61,7 +61,7 @@ jobs:
       - if: ${{ runner.os == 'Linux' }}
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-about@0.9.3
       - run: cargo about generate --locked --output-file THIRD-PARTY-LICENSES.html about.hbs
