@@ -63,7 +63,7 @@ impl Location {
             .map(|(depth, directory)| (parents(depth), directory))
     }
 
-    pub fn from_root(&self, path: &Path) -> PathBuf {
+    pub fn path_from_root(&self, path: &Path) -> PathBuf {
         let mut resolved = PathBuf::new();
         for component in self.0.join(path).components() {
             match component {
@@ -280,15 +280,15 @@ mod tests {
         let location = Location("app/pkg/".into());
         assert_eq!(location.root(), Path::new("./../.."));
         assert_eq!(
-            location.from_root(Path::new("a.ts")),
+            location.path_from_root(Path::new("a.ts")),
             Path::new("app/pkg/a.ts")
         );
         assert_eq!(
-            location.from_root(Path::new("../b/a.ts")),
+            location.path_from_root(Path::new("../b/a.ts")),
             Path::new("app/b/a.ts")
         );
         assert_eq!(
-            location.from_root(Path::new("../../a.ts")),
+            location.path_from_root(Path::new("../../a.ts")),
             Path::new("a.ts")
         );
         assert_eq!(Location(PathBuf::new()).root(), Path::new("."));

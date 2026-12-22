@@ -1,7 +1,7 @@
-use comment_lint::config::{Config, Settings};
-use comment_lint::extract::extract;
-use comment_lint::language::Language;
-use comment_lint::rules::check;
+use crate::config::{Config, Settings};
+use crate::extract::extract;
+use crate::language::Language;
+use crate::rules::check;
 
 const STRICT: &str = r#"
 [rules.required-pattern]

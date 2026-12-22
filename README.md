@@ -149,7 +149,7 @@ mise run lint:jactionlint
 gh actions-lock --no-narrow
 ```
 
-- `tests/properties.rs` holds property tests with a fixed seed.
+- `src/tests/properties.rs` holds property tests with a fixed seed.
 - CI fails on a mutant that no test catches.
 - The `Random seed` workflow runs the property tests every day with a new seed. When it fails, it opens an issue with the command that repeats the run.
 - `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.

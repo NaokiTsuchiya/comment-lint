@@ -1,5 +1,5 @@
-use comment_lint::extract::{Kind, extract};
-use comment_lint::language::Language;
+use crate::extract::{Kind, extract};
+use crate::language::Language;
 
 fn found(source: &str, language: Language) -> Vec<(usize, Kind, bool, String)> {
     let extraction = extract(source, language);

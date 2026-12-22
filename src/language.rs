@@ -12,6 +12,7 @@ pub enum Language {
 }
 
 impl Language {
+    #[cfg(test)]
     pub const ALL: [Self; 7] = [
         Self::Php,
         Self::TypeScript,
