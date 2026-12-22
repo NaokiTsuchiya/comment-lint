@@ -20,7 +20,16 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    git_in(Path::new("."), args)
+}
+
+fn git_in<I, S>(directory: &Path, args: I) -> Result<String, GitError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let output = Command::new("git")
+        .current_dir(directory)
         .args(args)
         .output()
         .map_err(|error| GitError(format!("failed to run git: {error}")))?;
@@ -36,6 +45,56 @@ fn nul_separated(output: &str) -> impl Iterator<Item = PathBuf> + '_ {
         .split('\0')
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
+}
+
+#[derive(Debug)]
+pub struct Location(PathBuf);
+
+impl Location {
+    pub fn current() -> Result<Self, GitError> {
+        let output = git(["rev-parse", "--show-prefix"])?;
+        Ok(Self(output.trim_end_matches('\n').into()))
+    }
+
+    pub fn ancestors(&self) -> impl Iterator<Item = (PathBuf, &Path)> {
+        self.0
+            .ancestors()
+            .enumerate()
+            .map(|(depth, directory)| (parents(depth), directory))
+    }
+
+    pub fn from_root(&self, path: &Path) -> PathBuf {
+        let mut resolved = PathBuf::new();
+        for component in self.0.join(path).components() {
+            match component {
+                Component::ParentDir => {
+                    resolved.pop();
+                }
+                other => resolved.push(other),
+            }
+        }
+        resolved
+    }
+
+    fn root(&self) -> PathBuf {
+        Path::new(".").join(parents(self.0.components().count()))
+    }
+}
+
+fn parents(count: usize) -> PathBuf {
+    std::iter::repeat_n("..", count).collect()
+}
+
+pub fn relative_to(path: &Path, base: &Path) -> PathBuf {
+    let shared = path
+        .components()
+        .zip(base.components())
+        .take_while(|(left, right)| left == right)
+        .count();
+    parents(base.components().count() - shared)
+        .components()
+        .chain(path.components().skip(shared))
+        .collect()
 }
 
 pub fn list_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, GitError> {
@@ -68,7 +127,7 @@ enum Lines {
 pub struct Added(HashMap<PathBuf, Lines>);
 
 impl Added {
-    pub fn since(reference: &str) -> Result<Self, GitError> {
+    pub fn since(reference: &str, location: &Location) -> Result<Self, GitError> {
         let commit = format!("{reference}^{{commit}}");
         git([
             "rev-parse",
@@ -81,7 +140,8 @@ impl Added {
         let base = git(["merge-base", "HEAD", reference])
             .map(|output| output.trim().to_string())
             .unwrap_or_else(|_| reference.to_string());
-        let diff = git([
+        let root = location.root();
+        let arguments = [
             "-c",
             "core.quotePath=false",
             "diff",
@@ -95,18 +155,19 @@ impl Added {
             "-U0",
             &base,
             "--",
-        ])?;
+        ];
+        let diff = git_in(&root, arguments)?;
         let mut files: HashMap<PathBuf, Lines> = parse_added(&diff)
             .into_iter()
             .map(|(path, ranges)| (path, Lines::Ranges(ranges)))
             .collect();
-        let untracked = git(["ls-files", "-z", "--others", "--exclude-standard"])?;
+        let untracked = git_in(&root, ["ls-files", "-z", "--others", "--exclude-standard"])?;
         files.extend(nul_separated(&untracked).map(|path| (path, Lines::All)));
         Ok(Self(files))
     }
 
     pub fn touches(&self, path: &Path, first: usize, last: usize) -> bool {
-        match self.0.get(&normalize(path)) {
+        match self.0.get(path) {
             None => false,
             Some(Lines::All) => true,
             Some(Lines::Ranges(ranges)) => ranges
@@ -114,17 +175,6 @@ impl Added {
                 .any(|&(start, end)| start <= last && first <= end),
         }
     }
-}
-
-fn normalize(path: &Path) -> PathBuf {
-    let relative = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| path.strip_prefix(cwd).ok())
-        .unwrap_or(path);
-    relative
-        .components()
-        .filter(|component| !matches!(component, Component::CurDir))
-        .collect()
 }
 
 pub fn parse_added(diff: &str) -> HashMap<PathBuf, Vec<(usize, usize)>> {
@@ -223,6 +273,34 @@ mod tests {
         parse_added(diff)
             .remove(Path::new(path))
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn locations_resolve_against_the_root() {
+        let location = Location("app/pkg/".into());
+        assert_eq!(location.root(), Path::new("./../.."));
+        assert_eq!(
+            location.from_root(Path::new("a.ts")),
+            Path::new("app/pkg/a.ts")
+        );
+        assert_eq!(
+            location.from_root(Path::new("../b/a.ts")),
+            Path::new("app/b/a.ts")
+        );
+        assert_eq!(
+            location.from_root(Path::new("../../a.ts")),
+            Path::new("a.ts")
+        );
+        assert_eq!(Location(PathBuf::new()).root(), Path::new("."));
+    }
+
+    #[test]
+    fn relative_paths_climb_out_of_the_base() {
+        let relative = |path: &str, base: &str| relative_to(Path::new(path), Path::new(base));
+        assert_eq!(relative("a/b.ts", ""), Path::new("a/b.ts"));
+        assert_eq!(relative("a/b.ts", "a"), Path::new("b.ts"));
+        assert_eq!(relative("a/b.ts", "a/c/d"), Path::new("../../b.ts"));
+        assert_eq!(relative("ab/c.ts", "a"), Path::new("../ab/c.ts"));
     }
 
     #[test]

@@ -46,7 +46,11 @@ Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan
 
 ## Configuration
 
-`comment-lint.toml` or `.comment-lint.toml` in the current directory, or `--config FILE`. Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
+The nearest `comment-lint.toml` or `.comment-lint.toml`, searched from the current directory up to the root of the git repository, or `--config FILE`. Only one file is read: files are not merged, and a file below the current directory is not used.
+
+`exclude` globs are relative to the directory of the config file that was found. With `--config FILE` they are relative to the root of the repository, wherever `FILE` is.
+
+Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
 
 ```toml
 exclude = ["**/.terraform.lock.hcl"]
