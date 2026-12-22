@@ -174,7 +174,7 @@ fn read(
     let mut clean = true;
     for path in &selection.paths {
         if let Err(error) = fs::metadata(path) {
-            eprintln!("comment-lint: {}: {error}", path.display());
+            warn(format_args!("{}: {error}", path.display()));
             clean = false;
         }
     }
