@@ -8,9 +8,27 @@ The default stance: a comment is allowed only when it is a short constraint next
 
 ## Install
 
+Download a binary for Linux, macOS or Windows from the [latest release](https://github.com/NaokiTsuchiya/comment-lint/releases/latest), or use the GitHub CLI:
+
 ```sh
-cargo install --git https://github.com/NaokiTsuchiya/comment-lint
+gh release download --repo NaokiTsuchiya/comment-lint --pattern 'comment-lint-aarch64-apple-darwin.tar.gz'
+gh attestation verify comment-lint-aarch64-apple-darwin.tar.gz --repo NaokiTsuchiya/comment-lint
+tar xzf comment-lint-aarch64-apple-darwin.tar.gz comment-lint
 ```
+
+With [mise](https://mise.jdx.dev/dev-tools/backends/github.html):
+
+```sh
+mise use github:NaokiTsuchiya/comment-lint
+```
+
+From source, with Rust 1.90 or later:
+
+<!-- x-release-please-start-version -->
+```sh
+cargo install --locked --git https://github.com/NaokiTsuchiya/comment-lint --tag v0.1.0
+```
+<!-- x-release-please-end -->
 
 ## Usage
 
