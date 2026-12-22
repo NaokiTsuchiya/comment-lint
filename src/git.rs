@@ -86,6 +86,8 @@ impl Added {
             "diff",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
+            "--inter-hunk-context=0",
             "--relative",
             "--src-prefix=a/",
             "--dst-prefix=b/",
@@ -127,29 +129,36 @@ fn normalize(path: &Path) -> PathBuf {
 pub fn parse_added(diff: &str) -> HashMap<PathBuf, Vec<(usize, usize)>> {
     let mut added: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     let mut current: Option<PathBuf> = None;
-    let mut body = 0;
+    let (mut left, mut number) = (0usize, 0usize);
     for line in diff.lines() {
-        if body > 0 {
-            if !line.starts_with('\\') {
-                body -= 1;
+        if left > 0 {
+            match line.bytes().next() {
+                Some(b'-' | b'\\') => continue,
+                Some(b'+') => {
+                    if let Some(path) = &current {
+                        extend(added.entry(path.clone()).or_default(), number);
+                    }
+                }
+                _ => {}
             }
-            continue;
-        }
-        if line.starts_with("diff --git ") {
+            left -= 1;
+            number += 1;
+        } else if line.starts_with("diff --git ") {
             current = None;
         } else if let Some(name) = line.strip_prefix("+++ ") {
             current = destination(name);
-        } else if let Some((old, start, count)) = hunk(line) {
-            body = old + count;
-            if let (Some(path), true) = (&current, count > 0) {
-                added
-                    .entry(path.clone())
-                    .or_default()
-                    .push((start, start + count - 1));
-            }
+        } else if let Some((start, count)) = hunk(line) {
+            (left, number) = (count, start);
         }
     }
     added
+}
+
+fn extend(ranges: &mut Vec<(usize, usize)>, number: usize) {
+    match ranges.last_mut() {
+        Some(last) if last.1 + 1 == number => last.1 = number,
+        _ => ranges.push((number, number)),
+    }
 }
 
 fn destination(name: &str) -> Option<PathBuf> {
@@ -191,13 +200,11 @@ fn unquote(quoted: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn hunk(line: &str) -> Option<(usize, usize, usize)> {
+fn hunk(line: &str) -> Option<(usize, usize)> {
     let rest = line.strip_prefix("@@ -")?;
-    let (old, rest) = rest.split_once(" +")?;
+    let (_, rest) = rest.split_once(" +")?;
     let (new, _) = rest.split_once(" @@")?;
-    let (_, old_count) = range(old)?;
-    let (start, count) = range(new)?;
-    Some((old_count, start, count))
+    range(new)
 }
 
 fn range(text: &str) -> Option<(usize, usize)> {
@@ -259,6 +266,38 @@ diff --git a/a.ts b/a.ts
         let added = parse_added(diff);
         assert_eq!(added.len(), 1);
         assert_eq!(added[Path::new("a.ts")], [(1, 2), (9, 9)]);
+    }
+
+    #[test]
+    fn context_lines_are_not_added_lines() {
+        let diff = "\
+diff --git a/a.toml b/a.toml
+--- a/a.toml
++++ b/a.toml
+@@ -18,5 +18,6 @@ k17 = 17
+-k18 = 18
++k18 = 1818
+ k19 = 19
+
+ k21 = 21
+-k22 = 22
++k22 = 2222
++k23 = 23
+@@ -30 +31,2 @@
+-old
+\\ No newline at end of file
++new
++more
+diff --git a/b.toml b/b.toml
+--- a/b.toml
++++ b/b.toml
+@@ -1,0 +2 @@
++y
+";
+        let added = parse_added(diff);
+        assert_eq!(added.len(), 2);
+        assert_eq!(added[Path::new("a.toml")], [(18, 18), (22, 23), (31, 32)]);
+        assert_eq!(added[Path::new("b.toml")], [(2, 2)]);
     }
 
     #[test]

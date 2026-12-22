@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -64,6 +64,11 @@ impl Repo {
         let path = self.dir().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+        self
+    }
+
+    fn configure_git(&self, config: &str) -> &Self {
+        fs::write(self.root.path().join("gitconfig"), config).unwrap();
         self
     }
 
@@ -321,6 +326,31 @@ fn changed_since_keeps_comments_on_added_lines() {
 }
 
 #[test]
+fn changed_since_ignores_the_diff_settings_of_the_user() {
+    let repo = Repo::new();
+    let lines = |changed: &[usize]| -> String {
+        (1..=40)
+            .map(|number| match number {
+                20 => "k20 = [1] # kept\n".to_string(),
+                _ if changed.contains(&number) => format!("k{number} = 0\n"),
+                _ => format!("k{number} = {number}\n"),
+            })
+            .collect()
+    };
+    repo.write("a.toml", lines(&[]))
+        .write("b.toml", "x = 1\n")
+        .commit();
+    repo.write("a.toml", lines(&[18, 23]))
+        .write("b.toml", "x = 1\ny = [2] # added\n")
+        .configure_git("[diff]\n\tinterHunkContext = 5\n\tnoprefix = true\n");
+    let run = repo.run(&["check", "--changed-since", "HEAD"]);
+    assert_eq!(
+        run.stdout,
+        format!("b.toml:2:9: {TRAILING} [trailing-note]\n")
+    );
+}
+
+#[test]
 fn changed_since_rejects_an_unknown_revision() {
     let repo = Repo::new();
     repo.write("a.toml", "x = 1\n").commit();
@@ -451,6 +481,109 @@ fn unreadable_files_exit_with_two_after_reporting_the_rest() {
 
     fs::remove_file(repo.dir().join("a.toml")).unwrap();
     assert_eq!(repo.run(&["check"]).code, 2);
+}
+
+#[test]
+fn a_byte_order_mark_is_not_code() {
+    let repo = Repo::new();
+    repo.write("a.toml", "\u{feff}# header\n\nx = 1\n")
+        .write("b.ts", "\u{feff}// header\n\na();\n")
+        .write("c.php", "\u{feff}<?php\n// header\n\nf();\n")
+        .write("d.yml", "\u{feff}# header\n\na: 1\n")
+        .write("e.tf", "\u{feff}# header\n\nx = 1\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "a.toml:1:1: {HEADER} [file-header]\nb.ts:1:1: {HEADER} [file-header]\nc.php:2:1: {HEADER} [file-header]\nd.yml:1:1: {HEADER} [file-header]\ne.tf:1:1: {HEADER} [file-header]\n"
+        )
+    );
+    assert_eq!(run.stderr, "comment-lint: 5 violation(s)\n");
+}
+
+fn many_violations() -> String {
+    (0..3000)
+        .map(|number| format!("x{number} = [1] # note\n"))
+        .collect()
+}
+
+#[test]
+fn a_closed_stdout_keeps_the_exit_code() {
+    let repo = Repo::new();
+    repo.write("a.toml", many_violations());
+    for args in [
+        &["check"][..],
+        &["check", "--format", "json"],
+        &["list", "--all"],
+    ] {
+        let mut child = repo
+            .command(env!("CARGO_BIN_EXE_comment-lint"))
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let output = child.wait_with_output().unwrap();
+        let (code, summary) = match args[0] {
+            "check" => (1, "comment-lint: 3000 violation(s)\n"),
+            _ => (0, ""),
+        };
+        assert_eq!(
+            (
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            (Some(code), summary.into()),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn closed_stdout_and_stderr_keep_the_exit_code() {
+    let repo = Repo::new();
+    repo.write("a.toml", many_violations());
+    let mut child = repo
+        .command(env!("CARGO_BIN_EXE_comment-lint"))
+        .arg("check")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_write_to_stdout_exits_with_two() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = [1] # note\n");
+    for args in [
+        &["check"][..],
+        &["list"],
+        &["explain"],
+        &["explain", "docblock"],
+    ] {
+        let full = fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let output = repo
+            .command(env!("CARGO_BIN_EXE_comment-lint"))
+            .args(args)
+            .stdout(full)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(
+            stderr.starts_with("comment-lint: failed to write to stdout: "),
+            "{args:?}: {stderr}"
+        );
+    }
 }
 
 #[test]
