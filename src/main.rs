@@ -1,14 +1,23 @@
+mod config;
+mod directive;
+mod extract;
+mod git;
+mod language;
+mod rules;
+#[cfg(test)]
+mod tests;
+
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use crate::config::{Config, Settings};
+use crate::extract::{Comment, Kind, extract};
+use crate::git::{Added, Location};
+use crate::language::Language;
+use crate::rules::{RULES, Violation};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use comment_lint::config::{Config, Settings};
-use comment_lint::extract::{Comment, Kind, extract};
-use comment_lint::git::{self, Added, Location};
-use comment_lint::language::Language;
-use comment_lint::rules::{self, RULES, Violation};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -230,7 +239,7 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         let Some(language) = Language::from_path(&path) else {
             continue;
         };
-        let from_root = project.location.from_root(&path);
+        let from_root = project.location.path_from_root(&path);
         let from_base = git::relative_to(&from_root, &project.base);
         if !path.is_file() || project.settings.exclude.is_match(&from_base) {
             continue;

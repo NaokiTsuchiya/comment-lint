@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use comment_lint::config::{Config, Settings};
-use comment_lint::extract::{Kind, extract};
-use comment_lint::git::parse_added;
-use comment_lint::language::Language;
-use comment_lint::rules::{RULES, Violation, check};
+use crate::config::{Config, Settings};
+use crate::extract::{Kind, extract};
+use crate::git::parse_added;
+use crate::language::Language;
+use crate::rules::{RULES, Violation, check};
 use proptest::prelude::*;
 use proptest::test_runner::{Config as Runner, RngSeed};
 
