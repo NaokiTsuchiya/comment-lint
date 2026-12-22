@@ -48,6 +48,39 @@ comment-lint explain trailing-note
 
 Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. To leave files out, set `exclude` in the configuration.
 
+### JSON output
+
+`--format json` prints one object. `check` fills `violations`, `list` fills `comments`, and both always have `errors`:
+
+```json
+{
+  "violations": [
+    {
+      "path": "a.php",
+      "line": 3,
+      "end_line": 5,
+      "column": 1,
+      "rule": "max-lines",
+      "message": "comments are limited to 2 lines"
+    }
+  ],
+  "errors": [
+    {
+      "path": "broken.php",
+      "kind": "syntax",
+      "message": "syntax error, comments may be incomplete"
+    }
+  ]
+}
+```
+
+- `line`, `end_line` and `column` start at 1. `column` counts Unicode scalar values, not bytes or UTF-16 code units.
+- `errors` holds the paths that were not read in full. `kind` is `syntax` for a syntax error, which leaves the exit code alone, or `read` for a path that does not exist or cannot be read, which makes it 2. The same errors go to stderr.
+- `message` is for people and its wording may change. Use `rule` and `kind` in scripts.
+- New versions may add properties. A usage or config error prints no JSON.
+
+The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and [`schema/list.schema.json`](schema/list.schema.json).
+
 ## Rules
 
 | Rule | Reports | Default |

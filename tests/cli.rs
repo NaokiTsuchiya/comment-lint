@@ -133,9 +133,17 @@ fn check_prints_json() {
         .write("empty.toml", "");
     let run = repo.run(&["check", "--format", "json"]);
     assert_eq!(run.code, 1);
-    let expected = serde_json::json!([
-        {"path": "a.toml", "line": 1, "column": 9, "rule": "trailing-note", "message": TRAILING}
-    ]);
+    let expected = serde_json::json!({
+        "violations": [{
+            "path": "a.toml",
+            "line": 1,
+            "end_line": 1,
+            "column": 9,
+            "rule": "trailing-note",
+            "message": TRAILING
+        }],
+        "errors": []
+    });
     assert_eq!(
         serde_json::from_str::<Value>(&run.stdout).unwrap(),
         expected
@@ -143,7 +151,7 @@ fn check_prints_json() {
     assert_eq!(
         repo.run(&["check", "--format", "json", "empty.toml"])
             .stdout,
-        "[]\n"
+        "{\n  \"violations\": [],\n  \"errors\": []\n}\n"
     );
 }
 
@@ -518,7 +526,7 @@ fn list_leaves_out_directives_and_allowed_notes() {
     );
 
     let run = repo.run(&["list", "--format", "json", "b.php"]);
-    let expected = serde_json::json!([{
+    let expected = serde_json::json!({"comments": [{
         "path": "b.php",
         "line": 2,
         "end_line": 5,
@@ -527,7 +535,7 @@ fn list_leaves_out_directives_and_allowed_notes() {
         "trailing": false,
         "code": "",
         "text": "@return int\n@throws E"
-    }]);
+    }], "errors": []});
     assert_eq!(
         serde_json::from_str::<Value>(&run.stdout).unwrap(),
         expected
@@ -728,6 +736,27 @@ fn syntax_errors_are_warned_about() {
         run.stderr.lines().next(),
         Some("comment-lint: a.toml: syntax error, comments may be incomplete")
     );
+}
+
+#[test]
+fn json_holds_syntax_errors_without_changing_the_exit_code() {
+    let repo = Repo::new();
+    repo.write("a.php", "<?php\nfunction ( {\n");
+    let errors = serde_json::json!([{
+        "path": "a.php",
+        "kind": "syntax",
+        "message": "syntax error, comments may be incomplete"
+    }]);
+    for (command, key) in [("check", "violations"), ("list", "comments")] {
+        let run = repo.run(&[command, "--format", "json"]);
+        assert_eq!(run.code, 0);
+        assert_eq!(
+            run.stderr,
+            "comment-lint: a.php: syntax error, comments may be incomplete\n"
+        );
+        let report: Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(report, serde_json::json!({key: [], "errors": errors}));
+    }
 }
 
 #[test]

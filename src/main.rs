@@ -92,6 +92,58 @@ struct Located<T: Serialize> {
     item: T,
 }
 
+#[derive(Serialize)]
+struct CheckReport<'a> {
+    violations: &'a [Located<Violation>],
+    errors: &'a [ReadError],
+}
+
+#[derive(Serialize)]
+struct ListReport<'a> {
+    comments: &'a [Located<Comment>],
+    errors: &'a [ReadError],
+}
+
+#[derive(Serialize)]
+struct ReadError {
+    path: String,
+    kind: ErrorKind,
+    message: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ErrorKind {
+    Syntax,
+    Read,
+}
+
+impl ReadError {
+    fn report(path: &Path, kind: ErrorKind, message: impl ToString) -> Self {
+        let error = Self {
+            path: path.display().to_string(),
+            kind,
+            message: message.to_string(),
+        };
+        warn(format_args!("{}: {}", error.path, error.message));
+        error
+    }
+}
+
+struct Input {
+    sources: Vec<Source>,
+    added: Option<Added>,
+    errors: Vec<ReadError>,
+}
+
+impl Input {
+    fn is_complete(&self) -> bool {
+        self.errors
+            .iter()
+            .all(|error| error.kind != ErrorKind::Read)
+    }
+}
+
 struct Project {
     location: Location,
     settings: Settings,
@@ -161,21 +213,17 @@ fn without_bom(mut text: String) -> String {
     text
 }
 
-fn read(
-    selection: &Selection,
-    project: &Project,
-) -> Result<(Vec<Source>, Option<Added>, bool), Failure> {
+fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
     let added = selection
         .changed_since
         .as_deref()
         .map(|reference| Added::since(reference, &project.location))
         .transpose()?;
     let mut sources = Vec::new();
-    let mut clean = true;
+    let mut errors = Vec::new();
     for path in &selection.paths {
         if let Err(error) = fs::metadata(path) {
-            warn(format_args!("{}: {error}", path.display()));
-            clean = false;
+            errors.push(ReadError::report(path, ErrorKind::Read, error));
         }
     }
     for path in git::list_files(&selection.paths)? {
@@ -190,16 +238,16 @@ fn read(
         let text = match fs::read_to_string(&path) {
             Ok(text) => without_bom(text),
             Err(error) => {
-                warn(format_args!("{}: {error}", path.display()));
-                clean = false;
+                errors.push(ReadError::report(&path, ErrorKind::Read, error));
                 continue;
             }
         };
         let extraction = extract(&text, language);
         if extraction.syntax_error {
-            warn(format_args!(
-                "{}: syntax error, comments may be incomplete",
-                path.display()
+            errors.push(ReadError::report(
+                &path,
+                ErrorKind::Syntax,
+                "syntax error, comments may be incomplete",
             ));
         }
         sources.push(Source {
@@ -210,7 +258,11 @@ fn read(
             comments: extraction.comments,
         });
     }
-    Ok((sources, added, clean))
+    Ok(Input {
+        sources,
+        added,
+        errors,
+    })
 }
 
 fn touched(added: &Option<Added>, path: &Path, first: usize, last: usize) -> bool {
@@ -222,16 +274,16 @@ fn touched(added: &Option<Added>, path: &Path, first: usize, last: usize) -> boo
 fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let project = Project::open(config)?;
     let settings = &project.settings;
-    let (sources, added, clean) = read(&args.selection, &project)?;
+    let input = read(&args.selection, &project)?;
     let mut found: Vec<Located<Violation>> = Vec::new();
-    for source in &sources {
+    for source in &input.sources {
         let violations = rules::check(&source.text, source.language, &source.comments, settings);
         found.extend(
             violations
                 .into_iter()
                 .filter(|violation| {
                     touched(
-                        &added,
+                        &input.added,
                         &source.from_root,
                         violation.line,
                         violation.end_line,
@@ -244,7 +296,13 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
         );
     }
     let output: String = match args.format {
-        CheckFormat::Json => serde_json::to_string_pretty(&found)? + "\n",
+        CheckFormat::Json => {
+            let report = CheckReport {
+                violations: &found,
+                errors: &input.errors,
+            };
+            serde_json::to_string_pretty(&report)? + "\n"
+        }
         CheckFormat::Text => found
             .iter()
             .map(|Located { path, item }| {
@@ -272,7 +330,7 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
     if !found.is_empty() {
         warn(format_args!("{} violation(s)", found.len()));
     }
-    Ok(if !clean {
+    Ok(if !input.is_complete() {
         FAILED
     } else if found.is_empty() {
         0
@@ -294,9 +352,10 @@ fn escape_property(text: &str) -> String {
 fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let project = Project::open(config)?;
     let settings = &project.settings;
-    let (sources, added, clean) = read(&args.selection, &project)?;
+    let input = read(&args.selection, &project)?;
+    let complete = input.is_complete();
     let mut found: Vec<Located<Comment>> = Vec::new();
-    for source in sources {
+    for source in input.sources {
         let path = source.path;
         found.extend(
             source
@@ -304,7 +363,12 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
                 .into_iter()
                 .filter(|comment| args.all || !is_tool_comment(comment, settings))
                 .filter(|comment| {
-                    touched(&added, &source.from_root, comment.line, comment.end_line)
+                    touched(
+                        &input.added,
+                        &source.from_root,
+                        comment.line,
+                        comment.end_line,
+                    )
                 })
                 .map(|item| Located {
                     path: path.display().to_string(),
@@ -313,7 +377,13 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
         );
     }
     let output: String = match args.format {
-        ListFormat::Json => serde_json::to_string_pretty(&found)? + "\n",
+        ListFormat::Json => {
+            let report = ListReport {
+                comments: &found,
+                errors: &input.errors,
+            };
+            serde_json::to_string_pretty(&report)? + "\n"
+        }
         ListFormat::Text => found
             .iter()
             .map(|Located { path, item }| {
@@ -322,7 +392,7 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
             .collect(),
     };
     emit(&output)?;
-    Ok(if clean { 0 } else { FAILED })
+    Ok(if complete { 0 } else { FAILED })
 }
 
 fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {

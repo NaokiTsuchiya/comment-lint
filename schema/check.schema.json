@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/NaokiTsuchiya/comment-lint/main/schema/check.schema.json",
+  "title": "comment-lint check --format json",
+  "description": "New versions may add properties, so ignore the ones you do not know.",
+  "type": "object",
+  "required": [
+    "violations",
+    "errors"
+  ],
+  "properties": {
+    "violations": {
+      "description": "Comments that break a rule.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/violation"
+      }
+    },
+    "errors": {
+      "description": "Paths that were not read, or not read in full. Empty when there are none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/error"
+      }
+    }
+  },
+  "$defs": {
+    "violation": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "end_line",
+        "column",
+        "rule",
+        "message"
+      ],
+      "properties": {
+        "path": {
+          "description": "Path as given or as git lists it, relative to the current directory unless given as absolute.",
+          "type": "string"
+        },
+        "line": {
+          "description": "First line, counted from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "description": "Last line, counted from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "description": "Column of the first character, counted from 1 in Unicode scalar values, not bytes or UTF-16 code units.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "rule": {
+          "description": "Rule id, as comment-lint explain lists it. New versions may add rules.",
+          "type": "string"
+        },
+        "message": {
+          "description": "Text for people. The wording may change and the configuration can replace it.",
+          "type": "string"
+        }
+      }
+    },
+    "error": {
+      "description": "A path that was not read, or not read in full.",
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "path": {
+          "description": "Path as given or as git lists it, relative to the current directory unless given as absolute.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "syntax: the file has a syntax error, so comments may be missing; the exit code does not change. read: the path does not exist or could not be read; the exit code is 2.",
+          "type": "string",
+          "enum": [
+            "syntax",
+            "read"
+          ]
+        },
+        "message": {
+          "description": "Text for people. The wording may change; use kind to tell errors apart.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}
