@@ -109,7 +109,7 @@ Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules
 
 ```sh
 cargo test
-cargo llvm-cov --fail-under-lines 97
+cargo llvm-cov --fail-under-lines 100
 cargo mutants
 cargo deny check advisories bans sources
 mise run lint:jactionlint

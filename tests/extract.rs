@@ -68,6 +68,14 @@ fn tsx_and_jsx() {
 }
 
 #[test]
+fn html_comments_in_scripts() {
+    assert_eq!(
+        found("<!-- open\na();\n<!-- closed -->\n", Language::JavaScript),
+        [line(1, "open"), line(3, "closed")]
+    );
+}
+
+#[test]
 fn php() {
     let source = r#"<?php // open
 # hash

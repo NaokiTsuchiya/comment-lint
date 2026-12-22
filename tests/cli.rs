@@ -476,6 +476,23 @@ fn changed_since_rejects_an_unknown_revision() {
 }
 
 #[test]
+fn changed_since_compares_with_the_revision_itself_without_a_merge_base() {
+    let repo = Repo::new();
+    repo.write("same.toml", "x = [1] # same\n")
+        .write("edited.toml", "x = [1] # kept\n")
+        .commit();
+    repo.git(&["switch", "-q", "--orphan", "unrelated"]);
+    repo.write("same.toml", "x = [1] # same\n")
+        .write("edited.toml", "x = [1] # kept\ny = [2] # added\n")
+        .commit();
+    let run = repo.run(&["list", "--changed-since", "main"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "edited.toml:2: added\n", "")
+    );
+}
+
+#[test]
 fn list_leaves_out_directives_and_allowed_notes() {
     let repo = Repo::new();
     repo.write(
@@ -724,6 +741,21 @@ fn running_outside_a_repository_fails() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("comment-lint: git failed: "));
+}
+
+#[test]
+fn running_without_git_fails() {
+    let repo = Repo::new();
+    let output = repo
+        .command(env!("CARGO_BIN_EXE_comment-lint"))
+        .arg("check")
+        .env("PATH", repo.dir())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).starts_with("comment-lint: failed to run git: ")
+    );
 }
 
 #[test]
