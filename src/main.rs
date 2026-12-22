@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -296,38 +295,37 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
                 }),
         );
     }
-    let mut output = String::new();
-    match args.format {
+    let output: String = match args.format {
         CheckFormat::Json => {
             let report = CheckReport {
                 violations: &found,
                 errors: &input.errors,
             };
-            writeln!(output, "{}", serde_json::to_string_pretty(&report)?)?;
+            serde_json::to_string_pretty(&report)? + "\n"
         }
-        CheckFormat::Text => {
-            for Located { path, item } in &found {
-                writeln!(
-                    output,
-                    "{path}:{}:{}: {} [{}]",
+        CheckFormat::Text => found
+            .iter()
+            .map(|Located { path, item }| {
+                format!(
+                    "{path}:{}:{}: {} [{}]\n",
                     item.line, item.column, item.message, item.rule
-                )?;
-            }
-        }
-        CheckFormat::Github => {
-            for Located { path, item } in &found {
-                writeln!(
-                    output,
-                    "::error file={},line={},col={},title=comment-lint/{}::{}",
+                )
+            })
+            .collect(),
+        CheckFormat::Github => found
+            .iter()
+            .map(|Located { path, item }| {
+                format!(
+                    "::error file={},line={},col={},title=comment-lint/{}::{}\n",
                     escape_property(path),
                     item.line,
                     item.column,
                     item.rule,
                     escape_data(&item.message)
-                )?;
-            }
-        }
-    }
+                )
+            })
+            .collect(),
+    };
     emit(&output)?;
     if !found.is_empty() {
         warn(format_args!("{} violation(s)", found.len()));
@@ -378,26 +376,21 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
                 }),
         );
     }
-    let mut output = String::new();
-    match args.format {
+    let output: String = match args.format {
         ListFormat::Json => {
             let report = ListReport {
                 comments: &found,
                 errors: &input.errors,
             };
-            writeln!(output, "{}", serde_json::to_string_pretty(&report)?)?;
+            serde_json::to_string_pretty(&report)? + "\n"
         }
-        ListFormat::Text => {
-            for Located { path, item } in &found {
-                writeln!(
-                    output,
-                    "{path}:{}: {}",
-                    item.line,
-                    item.text.replace('\n', " ")
-                )?;
-            }
-        }
-    }
+        ListFormat::Text => found
+            .iter()
+            .map(|Located { path, item }| {
+                format!("{path}:{}: {}\n", item.line, item.text.replace('\n', " "))
+            })
+            .collect(),
+    };
     emit(&output)?;
     Ok(if complete { 0 } else { FAILED })
 }
@@ -414,11 +407,11 @@ fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
 }
 
 fn explain(args: &ExplainArgs) -> Result<u8, Failure> {
-    let mut output = String::new();
     let Some(id) = &args.rule else {
-        for rule in &RULES {
-            writeln!(output, "{:<18}{}", rule.id, rule.summary)?;
-        }
+        let output: String = RULES
+            .iter()
+            .map(|rule| format!("{:<18}{}\n", rule.id, rule.summary))
+            .collect();
         emit(&output)?;
         return Ok(0);
     };
@@ -426,7 +419,9 @@ fn explain(args: &ExplainArgs) -> Result<u8, Failure> {
         .iter()
         .find(|rule| rule.id == id)
         .ok_or_else(|| format!("unknown rule: {id}"))?;
-    writeln!(output, "{}\n\n{}\n\n{}", rule.id, rule.summary, rule.detail)?;
-    emit(&output)?;
+    emit(&format!(
+        "{}\n\n{}\n\n{}\n",
+        rule.id, rule.summary, rule.detail
+    ))?;
     Ok(0)
 }

@@ -64,7 +64,7 @@ jobs:
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-llvm-cov@0.9.1
-      - run: cargo llvm-cov --locked --fail-under-lines 97
+      - run: cargo llvm-cov --locked --fail-under-lines 100
 
   lint:
     name: Lint
