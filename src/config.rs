@@ -309,15 +309,9 @@ impl Config {
     }
 
     pub fn compile(self) -> Result<Settings, ConfigError> {
-        let mut exclude = GlobSetBuilder::new();
-        for pattern in &self.exclude {
-            exclude
-                .add(Glob::new(pattern).map_err(|error| ConfigError(format!("exclude: {error}")))?);
-        }
         let rules = self.rules;
         Ok(Settings {
-            exclude: exclude
-                .build()
+            exclude: globs(&self.exclude)
                 .map_err(|error| ConfigError(format!("exclude: {error}")))?,
             directives: Directives::new(&self.directives.extra)
                 .map_err(|error| ConfigError(format!("directives.extra: {error}")))?,
@@ -381,6 +375,14 @@ impl Config {
             },
         })
     }
+}
+
+fn globs(patterns: &[String]) -> Result<GlobSet, globset::Error> {
+    let mut set = GlobSetBuilder::new();
+    for pattern in patterns {
+        set.add(Glob::new(pattern)?);
+    }
+    set.build()
 }
 
 fn docblock(message: Option<String>, tags: &[String]) -> Docblock {

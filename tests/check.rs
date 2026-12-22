@@ -233,6 +233,29 @@ fn allowed_lines_take_any_note_or_only_the_given_form() {
 }
 
 #[test]
+fn a_note_that_misses_the_allowed_form_falls_back_to_the_message_of_the_rule() {
+    let message = |config: &str| {
+        let source = "uses: a # latest\n";
+        let comments = extract(source, Language::Yaml).comments;
+        check(source, Language::Yaml, &comments, &settings(config))
+            .into_iter()
+            .map(|violation| violation.message)
+            .collect::<Vec<_>>()
+    };
+    let allow = "[[rules.trailing-note.allow]]\ncode = '^uses:'\ntext = '^v'\n";
+    assert_eq!(
+        message(allow),
+        ["the comment on this line does not match the allowed form"]
+    );
+    assert_eq!(
+        message(&format!(
+            "[rules.trailing-note]\nmessage = 'no note'\n{allow}"
+        )),
+        ["no note"]
+    );
+}
+
+#[test]
 fn forbidden_patterns_apply_to_every_comment_but_skip_exceptions() {
     assert_eq!(
         found("a = 1\n# 旧設定から消さないこと。\nb = 2\n", Language::Hcl),
@@ -416,6 +439,25 @@ fn pattern_rules_can_be_disabled_with_their_patterns_set() {
 }
 
 #[test]
+fn config_errors_name_the_field() {
+    for (config, field) in [
+        ("exclude = ['a/**/[']", "exclude: "),
+        ("[directives]\nextra = ['(']", "directives.extra: "),
+        (
+            "[[rules.trailing-note.allow]]\ncode = '('",
+            "rules.trailing-note.allow.code: ",
+        ),
+        (
+            "[[rules.trailing-note.allow]]\ncode = 'a'\ntext = '('",
+            "rules.trailing-note.allow.text: ",
+        ),
+    ] {
+        let error = Config::parse(config).unwrap().compile().unwrap_err();
+        assert!(error.to_string().starts_with(field), "{error}");
+    }
+}
+
+#[test]
 fn config_errors_are_reported() {
     assert!(Config::parse("unknown = 1").is_err());
     assert!(Config::parse("[rules.max-lines]\nmaxx = 1").is_err());
@@ -427,12 +469,6 @@ fn config_errors_are_reported() {
     );
     assert!(
         Config::parse("[rules.forbidden-pattern]\npatterns = ['(?<!a)b']")
-            .unwrap()
-            .compile()
-            .is_err()
-    );
-    assert!(
-        Config::parse("exclude = ['a/**/[']")
             .unwrap()
             .compile()
             .is_err()
