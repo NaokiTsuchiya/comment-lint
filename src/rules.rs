@@ -9,7 +9,6 @@ use crate::language::Language;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Violation {
     pub line: usize,
-    #[serde(skip)]
     pub end_line: usize,
     pub column: usize,
     pub rule: &'static str,

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/NaokiTsuchiya/comment-lint/main/schema/list.schema.json",
+  "title": "comment-lint list --format json",
+  "description": "New versions may add properties, so ignore the ones you do not know.",
+  "type": "object",
+  "required": [
+    "comments",
+    "errors"
+  ],
+  "properties": {
+    "comments": {
+      "description": "Comments, without tool directives and allowed trailing notes unless --all is given.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/comment"
+      }
+    },
+    "errors": {
+      "description": "Paths that were not read, or not read in full. Empty when there are none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/error"
+      }
+    }
+  },
+  "$defs": {
+    "comment": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "end_line",
+        "column",
+        "kind",
+        "trailing",
+        "code",
+        "text"
+      ],
+      "properties": {
+        "path": {
+          "description": "Path as given or as git lists it, relative to the current directory unless given as absolute.",
+          "type": "string"
+        },
+        "line": {
+          "description": "First line, counted from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "description": "Last line, counted from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "description": "Column of the first character, counted from 1 in Unicode scalar values, not bytes or UTF-16 code units.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "description": "line: a line comment. block: /* */. doc: /** */ in PHP, JavaScript and TypeScript.",
+          "type": "string",
+          "enum": [
+            "line",
+            "block",
+            "doc"
+          ]
+        },
+        "trailing": {
+          "description": "Whether code comes before the comment on its first line.",
+          "type": "boolean"
+        },
+        "code": {
+          "description": "Text before the comment on its first line, indentation included.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Comment text without its markers. Lines are joined with \\n.",
+          "type": "string"
+        }
+      }
+    },
+    "error": {
+      "description": "A path that was not read, or not read in full.",
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "path": {
+          "description": "Path as given or as git lists it, relative to the current directory unless given as absolute.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "syntax: the file has a syntax error, so comments may be missing; the exit code does not change. read: the path does not exist or could not be read; the exit code is 2.",
+          "type": "string",
+          "enum": [
+            "syntax",
+            "read"
+          ]
+        },
+        "message": {
+          "description": "Text for people. The wording may change; use kind to tell errors apart.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}
