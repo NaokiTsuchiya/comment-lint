@@ -8,9 +8,27 @@ The default stance: a comment is allowed only when it is a short constraint next
 
 ## Install
 
+Download a binary for Linux, macOS or Windows from the [latest release](https://github.com/NaokiTsuchiya/comment-lint/releases/latest), or use the GitHub CLI:
+
 ```sh
-cargo install --git https://github.com/NaokiTsuchiya/comment-lint
+gh release download --repo NaokiTsuchiya/comment-lint --pattern 'comment-lint-aarch64-apple-darwin.tar.gz'
+gh attestation verify comment-lint-aarch64-apple-darwin.tar.gz --repo NaokiTsuchiya/comment-lint
+tar xzf comment-lint-aarch64-apple-darwin.tar.gz comment-lint
 ```
+
+With [mise](https://mise.jdx.dev/dev-tools/backends/github.html):
+
+```sh
+mise use github:NaokiTsuchiya/comment-lint
+```
+
+From source, with Rust 1.90 or later:
+
+<!-- x-release-please-start-version -->
+```sh
+cargo install --locked --git https://github.com/NaokiTsuchiya/comment-lint --tag v0.1.0
+```
+<!-- x-release-please-end -->
 
 ## Usage
 
@@ -79,7 +97,11 @@ Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan
 
 ## Configuration
 
-`comment-lint.toml` or `.comment-lint.toml` in the current directory, or `--config FILE`. Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
+The nearest `comment-lint.toml` or `.comment-lint.toml`, searched from the current directory up to the root of the git repository, or `--config FILE`. Only one file is read: files are not merged, and a file below the current directory is not used.
+
+`exclude` globs are relative to the directory of the config file that was found. With `--config FILE` they are relative to the root of the repository, wherever `FILE` is.
+
+Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
 
 ```toml
 exclude = ["**/.terraform.lock.hcl"]

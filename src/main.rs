@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use comment_lint::config::{Config, Settings};
 use comment_lint::extract::{Comment, Kind, extract};
-use comment_lint::git::{self, Added};
+use comment_lint::git::{self, Added, Location};
 use comment_lint::language::Language;
 use comment_lint::rules::{self, RULES, Violation};
 use serde::Serialize;
@@ -19,7 +19,7 @@ struct Cli {
         long,
         global = true,
         value_name = "FILE",
-        help = "Config file (default: comment-lint.toml or .comment-lint.toml in the current directory)"
+        help = "Config file (default: the nearest comment-lint.toml or .comment-lint.toml from the current directory up to the repository root)"
     )]
     config: Option<PathBuf>,
     #[command(subcommand)]
@@ -145,8 +145,27 @@ impl Input {
     }
 }
 
+struct Project {
+    location: Location,
+    settings: Settings,
+    base: PathBuf,
+}
+
+impl Project {
+    fn open(config: Option<&Path>) -> Result<Self, Failure> {
+        let location = Location::current()?;
+        let (config, base) = Config::load(config, &location)?;
+        Ok(Self {
+            location,
+            settings: config.compile()?,
+            base,
+        })
+    }
+}
+
 struct Source {
     path: PathBuf,
+    from_root: PathBuf,
     language: Language,
     text: String,
     comments: Vec<Comment>,
@@ -195,11 +214,11 @@ fn without_bom(mut text: String) -> String {
     text
 }
 
-fn read(selection: &Selection, settings: &Settings) -> Result<Input, Failure> {
+fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
     let added = selection
         .changed_since
         .as_deref()
-        .map(Added::since)
+        .map(|reference| Added::since(reference, &project.location))
         .transpose()?;
     let mut sources = Vec::new();
     let mut errors = Vec::new();
@@ -212,7 +231,9 @@ fn read(selection: &Selection, settings: &Settings) -> Result<Input, Failure> {
         let Some(language) = Language::from_path(&path) else {
             continue;
         };
-        if !path.is_file() || settings.exclude.is_match(&path) {
+        let from_root = project.location.from_root(&path);
+        let from_base = git::relative_to(&from_root, &project.base);
+        if !path.is_file() || project.settings.exclude.is_match(&from_base) {
             continue;
         }
         let text = match fs::read_to_string(&path) {
@@ -232,6 +253,7 @@ fn read(selection: &Selection, settings: &Settings) -> Result<Input, Failure> {
         }
         sources.push(Source {
             path,
+            from_root,
             language,
             text,
             comments: extraction.comments,
@@ -251,18 +273,19 @@ fn touched(added: &Option<Added>, path: &Path, first: usize, last: usize) -> boo
 }
 
 fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
-    let settings = Config::load(config)?.compile()?;
-    let input = read(&args.selection, &settings)?;
+    let project = Project::open(config)?;
+    let settings = &project.settings;
+    let input = read(&args.selection, &project)?;
     let mut found: Vec<Located<Violation>> = Vec::new();
     for source in &input.sources {
-        let violations = rules::check(&source.text, source.language, &source.comments, &settings);
+        let violations = rules::check(&source.text, source.language, &source.comments, settings);
         found.extend(
             violations
                 .into_iter()
                 .filter(|violation| {
                     touched(
                         &input.added,
-                        &source.path,
+                        &source.from_root,
                         violation.line,
                         violation.end_line,
                     )
@@ -329,8 +352,9 @@ fn escape_property(text: &str) -> String {
 }
 
 fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
-    let settings = Config::load(config)?.compile()?;
-    let input = read(&args.selection, &settings)?;
+    let project = Project::open(config)?;
+    let settings = &project.settings;
+    let input = read(&args.selection, &project)?;
     let complete = input.is_complete();
     let mut found: Vec<Located<Comment>> = Vec::new();
     for source in input.sources {
@@ -339,8 +363,15 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
             source
                 .comments
                 .into_iter()
-                .filter(|comment| args.all || !is_tool_comment(comment, &settings))
-                .filter(|comment| touched(&input.added, &path, comment.line, comment.end_line))
+                .filter(|comment| args.all || !is_tool_comment(comment, settings))
+                .filter(|comment| {
+                    touched(
+                        &input.added,
+                        &source.from_root,
+                        comment.line,
+                        comment.end_line,
+                    )
+                })
                 .map(|item| Located {
                     path: path.display().to_string(),
                     item,

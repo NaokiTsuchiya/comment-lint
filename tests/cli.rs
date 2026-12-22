@@ -79,8 +79,13 @@ impl Repo {
     }
 
     fn run(&self, args: &[&str]) -> Run {
+        self.run_in(".", args)
+    }
+
+    fn run_in(&self, directory: &str, args: &[&str]) -> Run {
         let output = self
             .command(env!("CARGO_BIN_EXE_comment-lint"))
+            .current_dir(self.dir().join(directory))
             .args(args)
             .output()
             .unwrap();
@@ -192,6 +197,71 @@ fn config_is_found_in_the_current_directory_or_given_explicitly() {
     let run = repo.run(&["check", "--config", "other/config.toml"]);
     assert_eq!((run.code, run.stdout.as_str()), (0, ""));
     let run = repo.run(&["--config", "other/config.toml", "check"]);
+    assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+}
+
+#[test]
+fn config_is_searched_up_to_the_repository_root() {
+    let repo = Repo::new();
+    let source = "a();\n// 1\n// 2\n// 3\nb();\n";
+    fs::write(
+        repo.root.path().join("comment-lint.toml"),
+        "[rules.max-lines]\nenabled = false\n",
+    )
+    .unwrap();
+    repo.write("app/pkg/a.ts", source)
+        .write("app/gen/a.ts", source)
+        .write("gen/a.ts", source);
+    let reported = |directory: &str, args: &[&str]| -> Vec<String> {
+        let run = repo.run_in(directory, args);
+        assert_eq!(
+            run.code,
+            i32::from(!run.stdout.is_empty()),
+            "{}",
+            run.stderr
+        );
+        run.stdout
+            .lines()
+            .map(|line| line.split(':').next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(reported("app/pkg", &["check"]), ["a.ts"]);
+
+    repo.write(
+        "comment-lint.toml",
+        "exclude = ['app/gen/**', 'app/pkg/**']\n",
+    );
+    assert_eq!(reported(".", &["check"]), ["gen/a.ts"]);
+    assert_eq!(reported("app/pkg", &["check", "../.."]), ["../../gen/a.ts"]);
+
+    repo.write("app/.comment-lint.toml", "exclude = ['gen/**']\n");
+    assert_eq!(reported("app", &["check"]), ["pkg/a.ts"]);
+    assert_eq!(
+        reported("app/pkg", &["check", "../.."]),
+        ["../../gen/a.ts", "a.ts"]
+    );
+    assert_eq!(reported(".", &["check"]), ["gen/a.ts"]);
+
+    let explicit = ["check", "--config", "../.comment-lint.toml", "../.."];
+    assert_eq!(reported("app/pkg", &explicit), ["../gen/a.ts", "a.ts"]);
+}
+
+#[test]
+fn changed_since_sees_files_outside_the_current_directory() {
+    let repo = Repo::new();
+    repo.write("app/a.toml", "x = 1\n")
+        .write("src/b.toml", "x = 1\n")
+        .commit();
+    repo.write("app/a.toml", "# new\n\nx = 1\n")
+        .write("app/new.toml", "# new\n\nx = 1\n");
+    let run = repo.run_in("src", &["check", "--changed-since", "HEAD", ".."]);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "../app/a.toml:1:1: {HEADER} [file-header]\n../app/new.toml:1:1: {HEADER} [file-header]\n"
+        )
+    );
+    let run = repo.run_in("src", &["check", "--changed-since", "HEAD"]);
     assert_eq!((run.code, run.stdout.as_str()), (0, ""));
 }
 

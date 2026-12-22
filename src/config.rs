@@ -1,12 +1,13 @@
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
 use crate::directive::Directives;
+use crate::git::Location;
 
 const FILE_NAMES: [&str; 2] = ["comment-lint.toml", ".comment-lint.toml"];
 
@@ -278,18 +279,29 @@ impl Allow {
 }
 
 impl Config {
-    pub fn load(explicit: Option<&Path>) -> Result<Self, ConfigError> {
-        let found = FILE_NAMES.iter().map(Path::new).find(|path| path.is_file());
-        match explicit.or(found) {
-            None => Ok(Self::default()),
-            Some(path) => {
-                let text = fs::read_to_string(path)
-                    .map_err(|error| ConfigError(format!("{}: {error}", path.display())))?;
-                Self::parse(&text).map_err(|ConfigError(message)| {
-                    ConfigError(format!("{}: {message}", path.display()))
-                })
+    pub fn load(
+        explicit: Option<&Path>,
+        location: &Location,
+    ) -> Result<(Self, PathBuf), ConfigError> {
+        if let Some(path) = explicit {
+            return Ok((Self::read(path)?, PathBuf::new()));
+        }
+        for (up, directory) in location.ancestors() {
+            for name in FILE_NAMES {
+                let path = up.join(name);
+                if path.is_file() {
+                    return Ok((Self::read(&path)?, directory.to_path_buf()));
+                }
             }
         }
+        Ok((Self::default(), PathBuf::new()))
+    }
+
+    fn read(path: &Path) -> Result<Self, ConfigError> {
+        let text = fs::read_to_string(path)
+            .map_err(|error| ConfigError(format!("{}: {error}", path.display())))?;
+        Self::parse(&text)
+            .map_err(|ConfigError(message)| ConfigError(format!("{}: {message}", path.display())))
     }
 
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
