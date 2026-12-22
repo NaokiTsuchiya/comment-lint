@@ -273,16 +273,29 @@ fn paths_limit_the_files() {
 fn paths_are_names_not_patterns() {
     let repo = Repo::new();
     repo.write("app/[id]/a.toml", "# a\n\nx = 1\n")
-        .write("app/i/a.toml", "# b\n\nx = 1\n")
-        .write(":odd.toml", "# c\n\nx = 1\n");
-    for path in ["app/[id]/a.toml", ":odd.toml"] {
-        let run = repo.run(&["check", path]);
-        assert_eq!(run.code, 1);
-        assert_eq!(run.stdout, format!("{path}:1:1: {HEADER} [file-header]\n"));
-    }
+        .write("app/i/a.toml", "# b\n\nx = 1\n");
+    let run = repo.run(&["check", "app/[id]/a.toml"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        format!("app/[id]/a.toml:1:1: {HEADER} [file-header]\n")
+    );
     let run = repo.run(&["check", "app/*/a.toml"]);
     assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leading_colon_is_part_of_the_name() {
+    let repo = Repo::new();
+    repo.write(":odd.toml", "# a\n\nx = 1\n");
+    let run = repo.run(&["check", ":odd.toml"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stdout,
+        format!(":odd.toml:1:1: {HEADER} [file-header]\n")
+    );
 }
 
 #[test]
