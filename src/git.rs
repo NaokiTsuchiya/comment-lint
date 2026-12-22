@@ -40,6 +40,7 @@ fn nul_separated(output: &str) -> impl Iterator<Item = PathBuf> + '_ {
 
 pub fn list_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, GitError> {
     let mut args: Vec<&OsStr> = [
+        "--literal-pathspecs",
         "ls-files",
         "-z",
         "--cached",

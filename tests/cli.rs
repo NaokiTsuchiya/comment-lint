@@ -119,7 +119,8 @@ fn check_reports_violations_as_text_and_exits_with_one() {
 #[test]
 fn check_prints_json() {
     let repo = Repo::new();
-    repo.write("a.toml", "x = [1] # note\n");
+    repo.write("a.toml", "x = [1] # note\n")
+        .write("empty.toml", "");
     let run = repo.run(&["check", "--format", "json"]);
     assert_eq!(run.code, 1);
     let expected = serde_json::json!([
@@ -130,7 +131,8 @@ fn check_prints_json() {
         expected
     );
     assert_eq!(
-        repo.run(&["check", "--format", "json", "none"]).stdout,
+        repo.run(&["check", "--format", "json", "empty.toml"])
+            .stdout,
         "[]\n"
     );
 }
@@ -265,6 +267,37 @@ fn paths_limit_the_files() {
         run.stdout,
         format!("a.toml:1:1: {HEADER} [file-header]\nsub/deep/c.yml:1:1: {HEADER} [file-header]\n")
     );
+}
+
+#[test]
+fn paths_are_names_not_patterns() {
+    let repo = Repo::new();
+    repo.write("app/[id]/a.toml", "# a\n\nx = 1\n")
+        .write("app/i/a.toml", "# b\n\nx = 1\n")
+        .write(":odd.toml", "# c\n\nx = 1\n");
+    for path in ["app/[id]/a.toml", ":odd.toml"] {
+        let run = repo.run(&["check", path]);
+        assert_eq!(run.code, 1);
+        assert_eq!(run.stdout, format!("{path}:1:1: {HEADER} [file-header]\n"));
+    }
+    let run = repo.run(&["check", "app/*/a.toml"]);
+    assert_eq!(run.code, 2);
+    assert_eq!(run.stdout, "");
+}
+
+#[test]
+fn missing_paths_fail_after_the_others_are_read() {
+    let repo = Repo::new();
+    repo.write("a.toml", "# a\n\nx = 1\n")
+        .write("notes.txt", "text\n");
+    for command in ["check", "list"] {
+        let run = repo.run(&[command, "missing.toml", "a.toml"]);
+        assert_eq!(run.code, 2);
+        assert!(run.stdout.starts_with("a.toml:1:"));
+        assert!(run.stderr.contains("comment-lint: missing.toml: "));
+        assert_eq!(repo.run(&[command, "missing.toml"]).code, 2);
+        assert_eq!(repo.run(&[command, "notes.txt"]).code, 0);
+    }
 }
 
 #[test]

@@ -28,6 +28,8 @@ comment-lint explain trailing-note
 
 `--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included.
 
+Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. To leave files out, set `exclude` in the configuration.
+
 ## Rules
 
 | Rule | Reports | Default |

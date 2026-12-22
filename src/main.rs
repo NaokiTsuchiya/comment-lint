@@ -37,7 +37,7 @@ enum Command {
 #[derive(Args)]
 struct Selection {
     #[arg(
-        help = "Files or directories to read (default: every file git knows under the current directory)"
+        help = "Files or directories to read, not patterns (default: every file git knows under the current directory)"
     )]
     paths: Vec<PathBuf>,
     #[arg(
@@ -129,6 +129,12 @@ fn read(
         .transpose()?;
     let mut sources = Vec::new();
     let mut clean = true;
+    for path in &selection.paths {
+        if let Err(error) = fs::metadata(path) {
+            eprintln!("comment-lint: {}: {error}", path.display());
+            clean = false;
+        }
+    }
     for path in git::list_files(&selection.paths)? {
         let Some(language) = Language::from_path(&path) else {
             continue;
