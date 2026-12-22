@@ -1,0 +1,67 @@
+name: Random seed
+
+on:
+  schedule:
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    outputs:
+      command: ${{ steps.seed.outputs.command }}
+      outcome: ${{ steps.test.outcome }}
+    env:
+      PROPTEST_CASES: 10000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - id: seed
+        run: |
+          seed="$(od -An -N8 -tu8 /dev/urandom | tr -d ' ')"
+          command="PROPTEST_RNG_SEED=$seed PROPTEST_CASES=$PROPTEST_CASES cargo test --locked"
+          echo "PROPTEST_RNG_SEED=$seed" >> "$GITHUB_ENV"
+          echo "command=$command" >> "$GITHUB_OUTPUT"
+          echo "\`$command\` at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: test
+        run: cargo test --locked
+
+  issue:
+    name: Issue
+    needs: test
+    if: ${{ failure() && needs.test.outputs.outcome == 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # report the failure
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Tests fail with a random seed
+          COMMAND: ${{ needs.test.outputs.command }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s\n' "\`$COMMAND\` fails at $GITHUB_SHA." "" "$RUN_URL" > body.md
+          number="$(gh issue list --app github-actions --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --label bug --body-file body.md
+          fi
