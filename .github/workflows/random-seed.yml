@@ -1,0 +1,36 @@
+name: Random seed
+
+on:
+  schedule:
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    env:
+      PROPTEST_CASES: 10000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: |
+          seed="$(od -An -N8 -tu8 /dev/urandom | tr -d ' ')"
+          echo "PROPTEST_RNG_SEED=$seed" >> "$GITHUB_ENV"
+          echo "\`PROPTEST_RNG_SEED=$seed PROPTEST_CASES=$PROPTEST_CASES cargo test --locked\` at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: cargo test --locked
