@@ -415,4 +415,14 @@ diff --git \"a/\\343\\201\\202.ts\" \"b/\\343\\201\\202.ts\"
         assert_eq!(ranges(diff, "q\"uote\t.ts"), [(1, 1)]);
         assert_eq!(ranges(diff, "あ.ts"), [(2, 2)]);
     }
+
+    #[test]
+    fn unquotes_every_escape_git_writes() {
+        assert_eq!(
+            unquote(r#"\a\b\t\n\v\f\r\"\\\001\177"#).as_deref(),
+            Some("\x07\x08\t\n\x0b\x0c\r\"\\\x01\x7f")
+        );
+        assert_eq!(unquote(r"\"), None);
+        assert_eq!(unquote(r"\01"), None);
+    }
 }
