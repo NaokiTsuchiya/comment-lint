@@ -1,4 +1,6 @@
+use std::fmt::Write as _;
 use std::fs;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -112,10 +114,33 @@ fn main() -> ExitCode {
     match outcome {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            eprintln!("comment-lint: {error}");
+            warn(format_args!("{error}"));
             ExitCode::from(FAILED)
         }
     }
+}
+
+fn warn(message: std::fmt::Arguments) {
+    let _ = writeln!(io::stderr(), "comment-lint: {message}");
+}
+
+fn emit(text: &str) -> Result<(), Failure> {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(format!("failed to write to stdout: {error}").into()),
+        Ok(()) => Ok(()),
+    }
+}
+
+fn without_bom(mut text: String) -> String {
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
+    text
 }
 
 fn read(
@@ -137,19 +162,19 @@ fn read(
             continue;
         }
         let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
+            Ok(text) => without_bom(text),
             Err(error) => {
-                eprintln!("comment-lint: {}: {error}", path.display());
+                warn(format_args!("{}: {error}", path.display()));
                 clean = false;
                 continue;
             }
         };
         let extraction = extract(&text, language);
         if extraction.syntax_error {
-            eprintln!(
-                "comment-lint: {}: syntax error, comments may be incomplete",
+            warn(format_args!(
+                "{}: syntax error, comments may be incomplete",
                 path.display()
-            );
+            ));
         }
         sources.push(Source {
             path,
@@ -185,31 +210,35 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
                 }),
         );
     }
+    let mut output = String::new();
     match args.format {
-        CheckFormat::Json => println!("{}", serde_json::to_string_pretty(&found)?),
+        CheckFormat::Json => writeln!(output, "{}", serde_json::to_string_pretty(&found)?)?,
         CheckFormat::Text => {
             for Located { path, item } in &found {
-                println!(
+                writeln!(
+                    output,
                     "{path}:{}:{}: {} [{}]",
                     item.line, item.column, item.message, item.rule
-                );
+                )?;
             }
         }
         CheckFormat::Github => {
             for Located { path, item } in &found {
-                println!(
+                writeln!(
+                    output,
                     "::error file={},line={},col={},title=comment-lint/{}::{}",
                     escape_property(path),
                     item.line,
                     item.column,
                     item.rule,
                     escape_data(&item.message)
-                );
+                )?;
             }
         }
     }
+    emit(&output)?;
     if !found.is_empty() {
-        eprintln!("comment-lint: {} violation(s)", found.len());
+        warn(format_args!("{} violation(s)", found.len()));
     }
     Ok(if !clean {
         FAILED
@@ -248,14 +277,21 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
                 }),
         );
     }
+    let mut output = String::new();
     match args.format {
-        ListFormat::Json => println!("{}", serde_json::to_string_pretty(&found)?),
+        ListFormat::Json => writeln!(output, "{}", serde_json::to_string_pretty(&found)?)?,
         ListFormat::Text => {
             for Located { path, item } in &found {
-                println!("{path}:{}: {}", item.line, item.text.replace('\n', " "));
+                writeln!(
+                    output,
+                    "{path}:{}: {}",
+                    item.line,
+                    item.text.replace('\n', " ")
+                )?;
             }
         }
     }
+    emit(&output)?;
     Ok(if clean { 0 } else { FAILED })
 }
 
@@ -271,16 +307,19 @@ fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
 }
 
 fn explain(args: &ExplainArgs) -> Result<u8, Failure> {
+    let mut output = String::new();
     let Some(id) = &args.rule else {
         for rule in &RULES {
-            println!("{:<18}{}", rule.id, rule.summary);
+            writeln!(output, "{:<18}{}", rule.id, rule.summary)?;
         }
+        emit(&output)?;
         return Ok(0);
     };
     let rule = RULES
         .iter()
         .find(|rule| rule.id == id)
         .ok_or_else(|| format!("unknown rule: {id}"))?;
-    println!("{}\n\n{}\n\n{}", rule.id, rule.summary, rule.detail);
+    writeln!(output, "{}\n\n{}\n\n{}", rule.id, rule.summary, rule.detail)?;
+    emit(&output)?;
     Ok(0)
 }

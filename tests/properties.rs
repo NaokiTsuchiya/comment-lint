@@ -77,8 +77,10 @@ fn noise() -> impl Strategy<Value = String> {
 
 #[derive(Debug, Clone)]
 struct Hunk {
+    before: Vec<String>,
     removed: Vec<String>,
     added: Vec<String>,
+    after: Vec<String>,
     gap: usize,
     no_newline: bool,
 }
@@ -103,19 +105,30 @@ fn body_line() -> impl Strategy<Value = String> {
     ]
 }
 
+fn context() -> impl Strategy<Value = Vec<String>> {
+    prop_oneof![
+        3 => Just(Vec::new()),
+        1 => proptest::collection::vec(body_line(), 1..3),
+    ]
+}
+
 fn hunk() -> impl Strategy<Value = Hunk> {
     (
+        context(),
         proptest::collection::vec(body_line(), 0..4),
         proptest::collection::vec(body_line(), 0..4),
+        context(),
         1usize..20,
         any::<bool>(),
     )
-        .prop_filter("a hunk changes something", |(removed, added, _, _)| {
+        .prop_filter("a hunk changes something", |(_, removed, added, ..)| {
             !removed.is_empty() || !added.is_empty()
         })
-        .prop_map(|(removed, added, gap, no_newline)| Hunk {
+        .prop_map(|(before, removed, added, after, gap, no_newline)| Hunk {
+            before,
             removed,
             added,
+            after,
             gap,
             no_newline,
         })
@@ -213,12 +226,15 @@ fn render(files: &[FileDiff], octal: bool) -> (String, BTreeMap<PathBuf, Vec<(us
         for hunk in &file.hunks {
             old_line += hunk.gap;
             new_line += hunk.gap;
-            let old_start = if hunk.removed.is_empty() {
+            let shared = hunk.before.len() + hunk.after.len();
+            let old_count = shared + hunk.removed.len();
+            let new_count = shared + hunk.added.len();
+            let old_start = if old_count == 0 {
                 old_line - 1
             } else {
                 old_line
             };
-            let new_start = if hunk.added.is_empty() {
+            let new_start = if new_count == 0 {
                 new_line - 1
             } else {
                 new_line
@@ -232,9 +248,12 @@ fn render(files: &[FileDiff], octal: bool) -> (String, BTreeMap<PathBuf, Vec<(us
             };
             diff.push_str(&format!(
                 "@@ -{} +{} @@ context\n",
-                range(old_start, hunk.removed.len()),
-                range(new_start, hunk.added.len())
+                range(old_start, old_count),
+                range(new_start, new_count)
             ));
+            for line in &hunk.before {
+                diff.push_str(&context_line(line));
+            }
             for line in &hunk.removed {
                 diff.push_str(&format!("-{line}\n"));
             }
@@ -244,17 +263,29 @@ fn render(files: &[FileDiff], octal: bool) -> (String, BTreeMap<PathBuf, Vec<(us
             for line in &hunk.added {
                 diff.push_str(&format!("+{line}\n"));
             }
+            for line in &hunk.after {
+                diff.push_str(&context_line(line));
+            }
             if !file.deleted && !hunk.added.is_empty() {
+                let first = new_line + hunk.before.len();
                 expected
                     .entry(PathBuf::from(&file.name))
                     .or_default()
-                    .push((new_start, new_start + hunk.added.len() - 1));
+                    .push((first, first + hunk.added.len() - 1));
             }
-            old_line += hunk.removed.len();
-            new_line += hunk.added.len();
+            old_line += old_count;
+            new_line += new_count;
         }
     }
     (diff, expected)
+}
+
+fn context_line(line: &str) -> String {
+    if line.is_empty() {
+        "\n".to_string()
+    } else {
+        format!(" {line}\n")
+    }
 }
 
 fn unique_names(files: &[FileDiff]) -> bool {

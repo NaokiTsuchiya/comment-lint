@@ -22,7 +22,7 @@ comment-lint list --changed-since origin/main --format json
 comment-lint explain trailing-note
 ```
 
-`check` exits with 0 when clean, 1 on violations and 2 on a usage, config or read error.
+`check` exits with 0 when clean, 1 on violations and 2 on a usage, config, read or write error. A reader that closes the output early, as in `comment-lint check | head`, does not change the exit code.
 
 `list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given.
 
