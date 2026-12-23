@@ -5,19 +5,19 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/ci.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca'
-        - 'taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347'
+        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
+        - 'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c'
         - 'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
     '.github/workflows/mutants.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347'
+        - 'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c'
     '.github/workflows/random-seed.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848'
-        - 'taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347'
+        - 'googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759'
+        - 'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c'
         - 'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
 dependencies:
     'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8':
@@ -37,19 +37,19 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848':
-        ref: 'v5.0.1'
-        commit: 'sha1-21a2b05a5faf3c5fea4996318c611f7d506ce848'
+    'googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759':
+        ref: 'v5.0.3'
+        commit: 'sha1-551209b7dd10cb61b2fbcdce28aa097d1e689759'
         owner_id: 16785467
         repo_id: 262236530
-    'jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca':
-        ref: 'v5.6.0'
-        commit: 'sha1-138657d3802327733c2c415677eb495ff96a46ca'
+    'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01':
+        ref: 'v5.6.2'
+        commit: 'sha1-409a78585f16b1cb5a75497118d8054c35839b01'
         owner_id: 216188
         repo_id: 738284564
-    'taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347':
-        ref: 'v2.90.17'
-        commit: 'sha1-9f78f439ff4ba5688fff80825994fe9316579347'
+    'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c':
+        ref: 'v2.91.2'
+        commit: 'sha1-796b71f44efba433c90f3fb578eeb2fc2e0c364c'
         owner_id: 43724913
         repo_id: 442947557
     'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6':
