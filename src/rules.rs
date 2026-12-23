@@ -33,7 +33,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: BLOCK_COMMENT,
         summary: "Block comments (/* */) are not allowed.",
-        detail: "Reports every /* */ comment. Docblocks (/** */) in PHP, JavaScript and TypeScript are left to the docblock rule.\n\nOptions: enabled, message.",
+        detail: "Reports every /* */ comment, except one in braces of its own among JSX children, which is held to the rules for line comments. Docblocks (/** */) in PHP, JavaScript and TypeScript are left to the docblock rule.\n\nOptions: enabled, message.",
     },
     RuleInfo {
         id: DOCBLOCK,
@@ -108,7 +108,7 @@ fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violatio
         return;
     }
     let found = match comment.kind {
-        Kind::Block => settings.block_comment.as_ref().map(|rule| {
+        Kind::Block if !comment.jsx_child => settings.block_comment.as_ref().map(|rule| {
             (
                 BLOCK_COMMENT,
                 message(&rule.message, || {
@@ -121,12 +121,12 @@ fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violatio
             .as_ref()
             .and_then(|rule| docblock(&comment.text, rule))
             .map(|found| (DOCBLOCK, found)),
-        Kind::Line if comment.trailing => settings
+        Kind::Line | Kind::Block if comment.trailing => settings
             .trailing_note
             .as_ref()
             .and_then(|rule| trailing(comment, rule))
             .map(|found| (TRAILING_NOTE, found)),
-        Kind::Line => None,
+        Kind::Line | Kind::Block => None,
     };
     if let Some((rule, found)) = found {
         violations.push(violation(comment, rule, found));
@@ -264,6 +264,8 @@ fn inspect_groups(
     }
 
     let lines: Vec<&str> = source.lines().collect();
+    let code = without_comments(source, comments);
+    let code: Vec<&str> = code.split('\n').collect();
     let mut group: Vec<&Comment> = Vec::new();
     let mut seen_code = false;
     let mut resume = 0;
@@ -274,12 +276,16 @@ fn inspect_groups(
         if let Some(comment) = standalone.get(&(index + 1)) {
             if settings.directives.is_match(&comment.text) {
                 flush(&mut group, Placement::DirectiveReason, settings, violations);
-            } else if comment.kind == Kind::Line {
+            } else if comment.is_line_like() {
                 group.push(comment);
             } else {
                 flush(&mut group, Placement::Code, settings, violations);
             }
             resume = comment.end_line;
+            if !code[comment.end_line - 1].trim().is_empty() {
+                flush(&mut group, Placement::Code, settings, violations);
+                seen_code = true;
+            }
             continue;
         }
         let blank = line.trim().is_empty();
@@ -299,6 +305,19 @@ fn inspect_groups(
         Placement::Header
     };
     flush(&mut group, placement, settings, violations);
+}
+
+fn without_comments(source: &str, comments: &[Comment]) -> String {
+    let mut code = String::with_capacity(source.len());
+    let mut end = 0;
+    for span in comments.iter().map(|comment| &comment.span) {
+        let start = span.start.max(end);
+        code.push_str(&source[end..start]);
+        end = span.end.max(start);
+        code.extend(source[start..end].chars().filter(|c| *c == '\n'));
+    }
+    code.push_str(&source[end..]);
+    code
 }
 
 fn is_preamble(language: Language, index: usize, line: &str) -> bool {
@@ -343,11 +362,11 @@ fn group_violation(
             || "a comment at the top of a file, detached from code, is not allowed".to_string();
         return Some((FILE_HEADER, message(&rule.message, default)));
     }
-    if let Some(rule) = settings
-        .max_lines
-        .as_ref()
-        .filter(|rule| group.len() > rule.max)
-    {
+    let count: usize = group
+        .iter()
+        .map(|comment| comment.text.lines().count().max(1))
+        .sum();
+    if let Some(rule) = settings.max_lines.as_ref().filter(|rule| count > rule.max) {
         let default = || format!("comments are limited to {} lines", rule.max);
         return Some((MAX_LINES, message(&rule.message, default)));
     }

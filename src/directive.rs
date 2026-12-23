@@ -1,6 +1,6 @@
 use regex::RegexSet;
 
-const BUILTIN: [&str; 19] = [
+const BUILTIN: [&str; 25] = [
     r"^tflint-ignore(-file)?:",
     r"^(trivy|tfsec):ignore",
     r"^checkov:skip=",
@@ -20,6 +20,12 @@ const BUILTIN: [&str; 19] = [
     r"^@codeCoverageIgnore",
     r"^@?noinspection\b",
     r"^@(psalm|phan)-suppress\b",
+    r"^[@#]__(PURE|NO_SIDE_EFFECTS)__",
+    r"^(webpack|turbopack)[A-Z][A-Za-z]*:",
+    r"^@vite-ignore\b",
+    r"^@(jest|vitest)-(environment|config)",
+    r"^@jsx(Runtime|ImportSource|Frag)?\s",
+    r"^:schema\s",
 ];
 
 #[derive(Debug, Clone)]
@@ -72,6 +78,21 @@ mod tests {
             "@phpstan-ignore-next-line",
             "phpcs:ignore Generic.Files.LineLength",
             "noinspection PhpUnused",
+            "@__PURE__",
+            "#__PURE__",
+            "#__NO_SIDE_EFFECTS__",
+            "webpackChunkName: \"x\"",
+            "webpackPrefetch: true, webpackChunkName: \"x\"",
+            "turbopackIgnore: true",
+            "@vite-ignore",
+            "@jest-environment jsdom",
+            "@jest-config-loader ts-node",
+            "@vitest-environment happy-dom",
+            "@jsx h",
+            "@jsxFrag Fragment",
+            "@jsxRuntime automatic",
+            "@jsxImportSource preact",
+            ":schema ./schema.json",
         ] {
             assert!(is_directive(text), "{text}");
         }
@@ -84,6 +105,9 @@ mod tests {
             "ここで ignore しないこと",
             "90 days",
             "eslint の設定",
+            "webpack: 設定を変えないこと",
+            "@jsxed で変換する",
+            "schema ./schema.json",
         ] {
             assert!(!is_directive(text), "{text}");
         }

@@ -85,7 +85,7 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 
 | Rule | Reports | Default |
 | --- | --- | --- |
-| `block-comment` | `/* */` comments | on |
+| `block-comment` | `/* */` comments, except [among JSX children](#comments-in-jsx) | on |
 | `docblock` | a `/** */` comment with prose or a tag outside the allowed list (PHP, JS, TS) | on |
 | `file-header` | a comment before the first code, detached by a blank line | on |
 | `max-lines` | a run of standalone line comments longer than `max` | on, 2 lines |
@@ -93,7 +93,20 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string or number literal, or is too long | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan-ignore`, `tflint-ignore:`, `trivy:ignore`, `renovate:` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan-ignore`, `tflint-ignore:`, `trivy:ignore`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+
+### Comments in JSX
+
+Among the children of an element, `{/* */}` is the way to write a comment. It is held to the rules for line comments (`max-lines`, `required-pattern`, `trailing-note`) instead of `block-comment`:
+
+```tsx
+<ul>
+  {/* the order must match the API */}
+  {items}
+</ul>
+```
+
+`/* */` in an attribute or next to an expression, as in `{items /* note */}`, is still a block comment.
 
 ## Configuration
 
