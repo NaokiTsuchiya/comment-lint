@@ -63,7 +63,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: TRAILING_NOTE,
         summary: "A trailing comment must be a short note right after a literal value.",
-        detail: "Reports a line comment that follows code unless the code ends with a string or number literal (a trailing , or ; is fine) and the note is at most max-length characters and matches none of forbidden. A line whose code matches allow.code is exempt; with allow.text the note must match it.\n\nOptions: enabled, message, max-length (default 60), forbidden (regex list), allow (list of code, text, message).",
+        detail: "Reports a line comment that follows code unless the code ends with a string, number or date literal (a trailing , or ; is fine) and the note is at most max-length characters and matches none of forbidden. A line whose code matches allow.code is exempt; with allow.text the note must match it.\n\nOptions: enabled, message, max-length (default 60), forbidden (regex list), allow (list of code, text, message).",
     },
 ];
 
@@ -224,7 +224,8 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
     }
     if !comment.after_literal {
         return Some(message(&rule.message, || {
-            "a trailing comment is allowed only right after a string or number literal".to_string()
+            "a trailing comment is allowed only right after a string, number or date literal"
+                .to_string()
         }));
     }
     let too_long = comment.text.chars().count() > rule.max_length;

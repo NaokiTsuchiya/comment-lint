@@ -188,6 +188,28 @@ fn trailing_notes_follow_literals_only() {
 }
 
 #[test]
+fn trailing_notes_follow_templates_and_dates() {
+    let source = "const a = `x`; // 注記\nconst b = `x${a}`; // 注記\nf(`x`); // 注記\nconst c = tag`x`; // 注記\nconst d = [\n  `x`, // 注記\n];\n";
+    let expected = [(3, "trailing-note"), (4, "trailing-note")];
+    for language in [Language::TypeScript, Language::Tsx, Language::JavaScript] {
+        assert_eq!(found(source, language), expected);
+    }
+    assert_eq!(
+        found("type A = `x${string}`; // 注記\n", Language::TypeScript),
+        []
+    );
+    let source = "a: 2020-01-01 # 注記\nb: 2020-01-01T00:00:00Z # 注記\nc: 2020-01-01 09:00:00.5 +09:00 # 注記\nd:\n  - 2020-01-01 # 注記\ne: [2020-01-01] # 注記\nf: v2020-01-01 # 注記\ng: 2020-01-01-rc # 注記\n";
+    assert_eq!(
+        found(source, Language::Yaml),
+        [
+            (6, "trailing-note"),
+            (7, "trailing-note"),
+            (8, "trailing-note")
+        ]
+    );
+}
+
+#[test]
 fn trailing_notes_stay_short() {
     assert_eq!(
         found(&format!("x = 1 # {}\n", "a".repeat(60)), Language::Toml),

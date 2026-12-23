@@ -99,7 +99,8 @@ impl Repo {
 
 const HEADER: &str = "a comment at the top of a file, detached from code, is not allowed";
 const BLOCK: &str = "block comments are not allowed";
-const TRAILING: &str = "a trailing comment is allowed only right after a string or number literal";
+const TRAILING: &str =
+    "a trailing comment is allowed only right after a string, number or date literal";
 
 #[test]
 fn check_passes_on_a_clean_tree() {
@@ -350,6 +351,32 @@ fn paths_limit_the_files() {
         run.stdout,
         format!("a.toml:1:1: {HEADER} [file-header]\nsub/deep/c.yml:1:1: {HEADER} [file-header]\n")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn symbolic_links_are_read_only_when_named() {
+    use std::os::unix::fs::symlink;
+
+    let repo = Repo::new();
+    repo.write("sub/a.toml", "# header\n\nx = 1\n");
+    symlink("a.toml", repo.dir().join("sub/link.toml")).unwrap();
+    let target = format!("sub/a.toml:1:1: {HEADER} [file-header]\n");
+    let link = format!("sub/link.toml:1:1: {HEADER} [file-header]\n");
+    for paths in [vec![], vec!["."], vec!["sub"], vec!["sub/a.toml"]] {
+        let run = repo.run(&[vec!["check"], paths].concat());
+        assert_eq!((run.code, run.stdout), (1, target.clone()));
+    }
+    let absolute = repo.dir().join("sub/link.toml");
+    for name in [
+        "sub/link.toml",
+        "./sub/../sub/link.toml",
+        absolute.to_str().unwrap(),
+    ] {
+        assert_eq!(repo.run(&["check", name]).stdout, link, "{name}");
+    }
+    let run = repo.run(&["check", "sub", "sub/link.toml"]);
+    assert_eq!(run.stdout, target + &link);
 }
 
 #[test]

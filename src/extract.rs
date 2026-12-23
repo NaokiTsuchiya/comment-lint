@@ -1,5 +1,7 @@
 use std::ops::Range;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::Serialize;
 use tree_sitter::{Node, Parser};
 
@@ -44,6 +46,11 @@ pub struct Extraction {
 
 const COMMENT_KINDS: [&str; 2] = ["comment", "html_comment"];
 const STRING_KINDS: [&str; 2] = ["heredoc", "nowdoc"];
+
+static YAML_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)? ?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?)?$")
+        .expect("the pattern is valid")
+});
 
 pub fn extract(source: &str, language: Language) -> Extraction {
     let mut parser = Parser::new();
@@ -106,13 +113,19 @@ fn comment(source: &str, node: Node, root: Node, language: Language) -> Comment 
         trailing: !(before.is_empty() || braces.is_some() && before == "{"),
         code: code.to_string(),
         text,
-        after_literal: follows_literal(code, line_start, root, language),
+        after_literal: follows_literal(source, code, line_start, root, language),
         jsx_child: braces.is_some(),
         span: braces.unwrap_or(node).byte_range(),
     }
 }
 
-fn follows_literal(code: &str, line_start: usize, root: Node, language: Language) -> bool {
+fn follows_literal(
+    source: &str,
+    code: &str,
+    line_start: usize,
+    root: Node,
+    language: Language,
+) -> bool {
     let value = code.trim_end().trim_end_matches([',', ';']).trim_end();
     let Some(last) = value.chars().next_back() else {
         return false;
@@ -121,6 +134,9 @@ fn follows_literal(code: &str, line_start: usize, root: Node, language: Language
     let mut node = root.descendant_for_byte_range(end - last.len_utf8(), end);
     while let Some(current) = node.filter(|current| current.end_byte() == end) {
         if current.is_named() && literal_kinds(language).contains(&current.kind()) {
+            return !is_tagged(current);
+        }
+        if language == Language::Yaml && YAML_DATE.is_match(&source[current.byte_range()]) {
             return true;
         }
         node = current.parent();
@@ -128,10 +144,22 @@ fn follows_literal(code: &str, line_start: usize, root: Node, language: Language
     false
 }
 
+fn is_tagged(literal: Node) -> bool {
+    literal.kind() == "template_string"
+        && literal
+            .parent()
+            .is_some_and(|parent| parent.kind() == "call_expression")
+}
+
 fn literal_kinds(language: Language) -> &'static [&'static str] {
     match language {
         Language::Php => &["string", "encapsed_string", "integer", "float"],
-        Language::TypeScript | Language::Tsx | Language::JavaScript => &["string", "number"],
+        Language::TypeScript | Language::Tsx | Language::JavaScript => &[
+            "string",
+            "template_string",
+            "template_literal_type",
+            "number",
+        ],
         Language::Yaml => &[
             "double_quote_scalar",
             "single_quote_scalar",

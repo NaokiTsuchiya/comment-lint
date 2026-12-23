@@ -222,6 +222,18 @@ fn without_bom(mut text: String) -> String {
     text
 }
 
+fn is_named(path: &Path, names: &[PathBuf]) -> bool {
+    names
+        .iter()
+        .any(|name| resolve_directory(name) == resolve_directory(path))
+}
+
+fn resolve_directory(path: &Path) -> Option<PathBuf> {
+    let path = Path::new(".").join(path);
+    let directory = path.parent()?.canonicalize().ok()?;
+    Some(directory.join(path.file_name()?))
+}
+
 fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
     let added = selection
         .changed_since
@@ -241,6 +253,9 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         };
         let from_root = project.location.path_from_root(&path);
         let from_base = git::relative_to(&from_root, &project.base);
+        if path.is_symlink() && !is_named(&path, &selection.paths) {
+            continue;
+        }
         if !path.is_file() || project.settings.exclude.is_match(&from_base) {
             continue;
         }

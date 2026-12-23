@@ -46,7 +46,7 @@ comment-lint explain trailing-note
 
 `--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included.
 
-Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. To leave files out, set `exclude` in the configuration.
+Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. A symbolic link to a file is read only when it is named itself. To leave files out, set `exclude` in the configuration.
 
 ### JSON output
 
@@ -91,7 +91,7 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 | `max-lines` | a run of standalone line comments longer than `max` | on, 2 lines |
 | `required-pattern` | a run of standalone line comments in which no line matches `pattern` | off until set |
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
-| `trailing-note` | a trailing comment that does not follow a string or number literal, or is too long | on, 60 characters |
+| `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
 
 Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan-ignore`, `tflint-ignore:`, `trivy:ignore`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
