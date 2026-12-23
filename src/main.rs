@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::config::{Config, Settings};
-use crate::extract::{Comment, Kind, extract};
+use crate::extract::{Comment, extract};
 use crate::git::{Added, Location};
 use crate::language::Language;
 use crate::rules::{RULES, Violation};
@@ -405,7 +405,7 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
 }
 
 fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
-    let allowed_note = comment.kind == Kind::Line
+    let allowed_note = comment.is_line_like()
         && comment.trailing
         && settings.trailing_note.as_ref().is_some_and(|rule| {
             rule.allow

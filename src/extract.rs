@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use serde::Serialize;
 use tree_sitter::{Node, Parser};
 
@@ -22,6 +24,16 @@ pub struct Comment {
     pub text: String,
     #[serde(skip)]
     pub after_literal: bool,
+    #[serde(skip)]
+    pub jsx_child: bool,
+    #[serde(skip)]
+    pub span: Range<usize>,
+}
+
+impl Comment {
+    pub fn is_line_like(&self) -> bool {
+        self.kind == Kind::Line || self.jsx_child
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,21 +79,36 @@ fn is_string_content(node: Node) -> bool {
         .is_some_and(|parent| STRING_KINDS.contains(&parent.kind()))
 }
 
+fn jsx_braces(node: Node) -> Option<Node> {
+    let braces = node
+        .parent()
+        .filter(|parent| parent.kind() == "jsx_expression")?;
+    let is_child = braces.parent()?.kind() == "jsx_element";
+    let only_comments = braces
+        .named_children(&mut braces.walk())
+        .all(|child| COMMENT_KINDS.contains(&child.kind()));
+    (is_child && only_comments).then_some(braces)
+}
+
 fn comment(source: &str, node: Node, root: Node, language: Language) -> Comment {
     let raw = source[node.byte_range()].trim_end();
     let start = node.start_position();
     let line_start = node.start_byte() - start.column;
     let code = &source[line_start..node.start_byte()];
     let (kind, text) = classify(raw, language);
+    let braces = jsx_braces(node).filter(|_| kind == Kind::Block);
+    let before = code.trim();
     Comment {
         line: start.row + 1,
         end_line: start.row + 1 + raw.matches('\n').count(),
         column: code.chars().count() + 1,
         kind,
-        trailing: !code.trim().is_empty(),
+        trailing: !(before.is_empty() || braces.is_some() && before == "{"),
         code: code.to_string(),
         text,
         after_literal: follows_literal(code, line_start, root, language),
+        jsx_child: braces.is_some(),
+        span: braces.unwrap_or(node).byte_range(),
     }
 }
 

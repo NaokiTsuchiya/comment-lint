@@ -62,9 +62,48 @@ fn tsx_and_jsx() {
   </div>
 );
 "#;
-    let expected = [(4, Kind::Block, true, "real".to_string())];
+    let expected = [(4, Kind::Block, false, "real".to_string())];
     assert_eq!(found(source, Language::Tsx), expected);
     assert_eq!(found(source, Language::JavaScript), expected);
+}
+
+#[test]
+fn comments_among_jsx_children() {
+    let source = r#"const a = (
+  <>
+    {/* own line */}
+    <b>{/* after code */}</b>
+    {/* one */ /* two */}
+    {
+      /* spread */
+    }
+    {/** doc */}
+    {x /* after an expression */}
+    <b c={/* attribute */ 1} {.../* props */ d} />
+  </>
+);
+"#;
+    let expected = [
+        ("own line", false, true),
+        ("after code", true, true),
+        ("one", false, true),
+        ("two", true, true),
+        ("spread", false, true),
+        ("doc", true, false),
+        ("after an expression", true, false),
+        ("attribute", true, false),
+        ("props", true, false),
+    ];
+    for language in [Language::Tsx, Language::JavaScript] {
+        let extraction = extract(source, language);
+        assert!(!extraction.syntax_error);
+        let found: Vec<(&str, bool, bool)> = extraction
+            .comments
+            .iter()
+            .map(|comment| (comment.text.as_str(), comment.trailing, comment.jsx_child))
+            .collect();
+        assert_eq!(found, expected);
+    }
 }
 
 #[test]

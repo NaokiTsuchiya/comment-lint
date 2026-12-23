@@ -319,7 +319,8 @@ proptest! {
             previous = (comment.line, comment.column);
             prop_assert!(lines[comment.line - 1].starts_with(&comment.code));
             prop_assert_eq!(comment.column, comment.code.chars().count() + 1);
-            prop_assert_eq!(comment.trailing, !comment.code.trim().is_empty());
+            let before = comment.code.trim();
+            prop_assert_eq!(comment.trailing, !(before.is_empty() || comment.jsx_child && before == "{"));
             prop_assert!(!comment.after_literal || comment.trailing);
             let doc_capable = !matches!(language, Language::Yaml | Language::Hcl | Language::Toml);
             prop_assert!(comment.kind != Kind::Doc || doc_capable);

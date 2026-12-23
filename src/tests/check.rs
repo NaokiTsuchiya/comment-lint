@@ -310,6 +310,47 @@ fn block_comments_are_reported() {
 }
 
 #[test]
+fn tool_comments_pass() {
+    let source = "const a = /* @__PURE__ */ f();\nimport(/* webpackChunkName: \"x\" */ './x');\n";
+    assert_eq!(found(source, Language::JavaScript), []);
+    let source = "/** @jest-environment jsdom */\n\n/** @jsxImportSource preact */\na();\n";
+    assert_eq!(found(source, Language::Tsx), []);
+    assert_eq!(found("#:schema ./s.json\n\na = 1\n", Language::Toml), []);
+}
+
+fn jsx(children: &str) -> String {
+    format!("const a = (\n  <p>\n{children}\n  </p>\n);\n")
+}
+
+#[test]
+fn comments_among_jsx_children_follow_the_rules_for_line_comments() {
+    for (children, expected) in [
+        ("{/* x */}", vec![]),
+        ("{/*\n  1\n  2\n*/}", vec![]),
+        ("{/*\n  1\n  2\n  3\n*/}", vec![(3, "max-lines")]),
+        ("{/* 1 */}\n{/* 2 */}\n{/* 3 */}", vec![(3, "max-lines")]),
+        ("{/* 1 */}\n{/* 2 */} <b />\n{/* 3 */}", vec![]),
+        ("<b />{/* x */}", vec![(3, "trailing-note")]),
+        ("{/** x */}", vec![(3, "docblock")]),
+        ("{b /* x */}", vec![(3, "block-comment")]),
+        ("<b c={/* x */ 1} />", vec![(3, "block-comment")]),
+    ] {
+        for language in [Language::Tsx, Language::JavaScript] {
+            assert_eq!(
+                found_with("", &jsx(children), language),
+                expected,
+                "{children}"
+            );
+        }
+    }
+    assert_eq!(
+        found(&jsx("{/* 説明 */}"), Language::Tsx),
+        [(3, "required-pattern")]
+    );
+    assert_eq!(found(&jsx("{/* x を消さないこと。 */}"), Language::Tsx), []);
+}
+
+#[test]
 fn docblocks_hold_allowed_tags_only() {
     let ok = "<?php\nfinal class A\n{\n    /**\n     * @param array{\n     *     id: int,\n     *     tags: list<string>,\n     * } $row\n     * @return callable(int): string\n     *\n     * @phpstan-assert !null $row\n     */\n    public function f(array $row): callable {}\n\n    /** {@inheritDoc} */\n    public function g(): void {}\n}\n";
     assert_eq!(found(ok, Language::Php), []);
@@ -410,6 +451,28 @@ fn code_on_the_first_line_ends_the_header() {
     assert_eq!(
         found_with("", source, Language::JavaScript),
         [(3, "file-header")]
+    );
+}
+
+#[test]
+fn code_after_a_comment_ends_the_header() {
+    for first in ["/* eslint-disable */ a();", "/* eslint-disable\n*/ a();"] {
+        let source = format!("{first}\n\n// note\n\nb();\n");
+        assert_eq!(found_with("", &source, Language::JavaScript), []);
+        assert_eq!(
+            found_with("", &source.replace('\n', "\r\n"), Language::JavaScript),
+            []
+        );
+    }
+    let source = "/* eslint-disable */\n\n// note\n\nb();\n";
+    assert_eq!(
+        found_with("", source, Language::JavaScript),
+        [(3, "file-header")]
+    );
+    let source = "/* eslint-disable */ /* b */\n\n// note\n\nb();\n";
+    assert_eq!(
+        found_with("", source, Language::JavaScript),
+        [(1, "block-comment"), (3, "file-header")]
     );
 }
 
