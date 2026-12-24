@@ -226,6 +226,178 @@ path = 'a # not'
 }
 
 #[test]
+fn shell() {
+    let source = r##"#!/usr/bin/env bash
+# head
+set -eu # tail
+a='# not' b="# not" c=$'# not'
+echo "${a#x}" "$#" "${#a}" a#b
+cat <<EOT
+# not
+EOT
+if true; then
+  # inner
+  :
+fi
+"##;
+    assert_eq!(
+        found(source, Language::Shell),
+        [line(2, "head"), trailing(3, "tail"), line(10, "inner")]
+    );
+    assert_eq!(
+        found("# head\n#!/bin/sh\n", Language::Shell),
+        [line(1, "head"), line(2, "!/bin/sh")]
+    );
+    assert_eq!(found("#!/bin/sh\n", Language::Yaml), [line(1, "!/bin/sh")]);
+}
+
+#[test]
+fn dockerfile() {
+    let source = r##"# syntax=docker/dockerfile:1
+# head
+FROM alpine AS base
+	# indented
+ENV A="# not" B='#fff' C=a#b
+RUN apk add curl \
+    # inner
+    git # not
+
+  && echo "# not" # not
+LABEL a=1 # not
+"##;
+    assert_eq!(
+        found(source, Language::Dockerfile),
+        [
+            line(1, "syntax=docker/dockerfile:1"),
+            line(2, "head"),
+            line(4, "indented"),
+            line(7, "inner"),
+        ]
+    );
+    assert_eq!(found("#", Language::Dockerfile), [line(1, "")]);
+    assert_eq!(
+        found("FROM a\r\n# 注記 \r\nRUN b\r\n", Language::Dockerfile),
+        [line(2, "注記")]
+    );
+}
+
+#[test]
+fn dockerfile_heredocs_are_not_comments() {
+    let body = |instruction: &str| format!("{instruction}\n# not\nEOT\n# after\n");
+    for instruction in [
+        "RUN <<EOT",
+        "run cat <<EOT > /a",
+        "RUN cat\t<<EOT",
+        "COPY <<EOT /a",
+        "ADD <<EOT /a",
+        "ONBUILD RUN <<EOT",
+        "RUN cat <<'EOT'",
+        "RUN cat <<\"EOT\"",
+        "RUN cat <<E\\OT",
+        "RUN cat 3<<EOT",
+        "RUN echo \\\" <<EOT",
+        "RUN echo 'a\\' <<EOT",
+        "RUN echo a \\\n\n  # inner\n  <<EOT",
+        "RUN cat <<A <<EOT\n# not\nA",
+        "RUN cat <<EOT\n\tEOT\n EOT\nEOTS",
+        "RUN cat <<-EOT\n\t# not\n\t\tEOT\n# after\nRUN <<EOT",
+    ] {
+        let source = body(instruction);
+        let comments = found(&source, Language::Dockerfile);
+        let texts: Vec<&str> = comments.iter().map(|comment| &*comment.3).collect();
+        assert_eq!(
+            texts.iter().filter(|text| **text == "not").count(),
+            0,
+            "{source}"
+        );
+        assert_eq!(texts.last(), Some(&"after"), "{source}");
+    }
+    assert_eq!(
+        found("RUN cat <<\"E T\"\n# not\nE T\n", Language::Dockerfile),
+        []
+    );
+    assert_eq!(
+        found("RUN cat <<-\"E\tT\"\n# not\n\tE\tT\n", Language::Dockerfile),
+        []
+    );
+    assert_eq!(
+        found("RUN cat <<EOT\r\n# not\r\nEOT\r\n", Language::Dockerfile),
+        []
+    );
+    assert_eq!(found("RUN cat <<#E\n# not\n#E\n", Language::Dockerfile), []);
+}
+
+#[test]
+fn dockerfile_heredocs_need_an_instruction_that_takes_them() {
+    for instruction in [
+        "CMD cat <<EOT",
+        "ENV A=1 <<EOT",
+        "RUNS <<EOT",
+        "RUN cat <<<EOT",
+        "RUN cat <<",
+        "RUN cat <<-",
+        "RUN cat a<<EOT",
+        "RUN echo \"a <<EOT b\"",
+        "RUN echo 'a <<EOT b'",
+        "RUN echo \"a\\\" <<EOT\"",
+        "RUN echo a\\\\\nLABEL <<EOT",
+        "RUN echo a\nLABEL <<EOT",
+    ] {
+        let source = format!("{instruction}\n# comment\nEOT\n");
+        let comments = found(&source, Language::Dockerfile);
+        assert_eq!(comments.len(), 1, "{source}");
+        assert_eq!(comments[0].3, "comment", "{source}");
+    }
+}
+
+#[test]
+fn dockerfile_escape_directive_changes_line_continuation() {
+    let continued = |source: &str| found(source, Language::Dockerfile).is_empty();
+    assert!(continued("RUN cat \\\n  <<EOT\n# not\nEOT\n"));
+    assert!(continued("RUN cat \\  \n  <<EOT\n# not\nEOT\n"));
+    assert!(!continued("RUN cat `\nLABEL <<EOT\n# comment\nEOT\n"));
+    for directive in [
+        "# escape=`",
+        "#escape = ` ",
+        "  # ESCAPE=`",
+        "# syntax=a/b\n# escape=`",
+    ] {
+        let source = format!("{directive}\nRUN cat `\n  <<EOT\n# not\nEOT\n");
+        let texts = found(&source, Language::Dockerfile);
+        assert!(texts.iter().all(|comment| comment.3 != "not"), "{source}");
+        let source = format!("{directive}\nRUN cat \\\nLABEL <<EOT\n# comment\nEOT\n");
+        let texts = found(&source, Language::Dockerfile);
+        assert_eq!(texts.last().unwrap().3, "comment", "{source}");
+    }
+    for directive in [
+        "# escape=\\",
+        "# escape=``",
+        "# escapes=`",
+        "# note\n# escape=`",
+        "\n# escape=`",
+        "FROM a\n# escape=`",
+        "# =x\n# escape=`",
+        "# a b=x\n# escape=`",
+        "# escape `",
+    ] {
+        let source = format!("{directive}\nRUN cat `\nLABEL <<EOT\n# comment\nEOT\n");
+        let texts = found(&source, Language::Dockerfile);
+        assert_eq!(texts.last().unwrap().3, "comment", "{source}");
+    }
+}
+
+#[test]
+fn dockerfile_reports_position_and_span() {
+    let source = "FROM a\r\n  \t# 注記 \r\n";
+    let extraction = extract(source, Language::Dockerfile);
+    let comment = &extraction.comments[0];
+    assert_eq!((comment.line, comment.end_line, comment.column), (2, 2, 4));
+    assert_eq!(comment.code, "  \t");
+    assert_eq!(&source[comment.span.clone()], "# 注記 ");
+    assert!(!comment.trailing && !comment.after_literal && !comment.jsx_child);
+}
+
+#[test]
 fn reports_position_and_code_before_the_comment() {
     let source = "a = 1\n  値 = \"x\" # 注記\n";
     let extraction = extract(source, Language::Toml);
@@ -237,4 +409,10 @@ fn reports_position_and_code_before_the_comment() {
 #[test]
 fn flags_syntax_errors() {
     assert!(extract("a = = 1\n", Language::Toml).syntax_error);
+    assert!(extract("if\n", Language::Shell).syntax_error);
+    let unterminated = extract("RUN <<A <<B\n# a\nA\n# b\n", Language::Dockerfile);
+    assert!(unterminated.syntax_error);
+    assert_eq!(unterminated.comments, []);
+    assert!(extract("RUN <<A\n# a\n", Language::Dockerfile).syntax_error);
+    assert!(!extract("RUN <<A <<B\nA\nB\n", Language::Dockerfile).syntax_error);
 }

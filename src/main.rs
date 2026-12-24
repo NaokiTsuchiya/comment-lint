@@ -1,5 +1,6 @@
 mod config;
 mod directive;
+mod dockerfile;
 mod extract;
 mod git;
 mod language;

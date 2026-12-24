@@ -2,7 +2,7 @@
 
 Lint and list code comments. One binary, no runtime.
 
-It reads PHP, TypeScript, JavaScript, YAML, HCL (Terraform) and TOML with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment.
+It reads PHP, TypeScript, JavaScript, YAML, HCL (Terraform), TOML and shell scripts with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
 
 The default stance: a comment is allowed only when it is a short constraint next to code, a short note on a literal value, or something a tool reads. There is no inline ignore.
 
@@ -83,6 +83,25 @@ Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is th
 
 The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and [`schema/list.schema.json`](schema/list.schema.json).
 
+## Languages
+
+| Language | Files |
+| --- | --- |
+| PHP | `*.php` |
+| TypeScript | `*.ts`, `*.mts`, `*.cts`, `*.tsx` |
+| JavaScript | `*.js`, `*.mjs`, `*.cjs`, `*.jsx` |
+| YAML | `*.yml`, `*.yaml` |
+| HCL | `*.tf`, `*.hcl`, `*.tfvars` |
+| TOML | `*.toml` |
+| Shell | `*.sh`, `*.bash` |
+| Dockerfile | `Dockerfile`, `Containerfile`, either with a suffix as in `Dockerfile.dev`, `*.dockerfile`, `*.containerfile` |
+
+Other files are skipped.
+
+A shell script is read as Bash. The `#!` on its first line is not a comment. A script is found by its extension only, so one named `bin/setup` is not read.
+
+In a Dockerfile, a comment is a line that starts with `#`, also between the lines of one instruction. Docker hands the rest of `RUN make # note` to the shell, so that note is not read, and neither is the body of a heredoc such as `RUN <<EOF`.
+
 ## Rules
 
 | Rule | Reports | Default |
@@ -95,7 +114,7 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
 A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
 
