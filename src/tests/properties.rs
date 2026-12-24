@@ -70,6 +70,8 @@ fn noise() -> impl Strategy<Value = String> {
         Just("-"),
         Just("\\"),
         Just("$"),
+        Just("# /// x\n"),
+        Just("# ///\n"),
         Just("\t"),
     ];
     proptest::collection::vec(piece, 0..40).prop_map(|pieces| pieces.concat())
@@ -507,6 +509,7 @@ proptest! {
         let source = match language {
             Language::Php => format!("<?php\n$a = '{body}';\n$b = \"{body}\";\n$c = <<<EOT\n{body}\nx\nEOT;\n"),
             Language::TypeScript | Language::Tsx | Language::JavaScript => format!("const a = '{body}';\nconst b = \"{body}\";\nconst c = `\n{body}\n`;\n"),
+            Language::Python => format!("a = '{body}'\nb = f\"{body}\"\nc = \"\"\"\n{body}\n\"\"\"\n"),
             Language::Yaml => format!("a: '{body}'\nb: \"{body}\"\nc: |\n  {body}\n"),
             Language::Hcl => format!("a = \"{body}\"\nb = <<EOT\n{body}\nEOT\n"),
             Language::Toml => format!("a = '{body}'\nb = \"{body}\"\nc = \"\"\"\n{body}\n\"\"\"\n"),

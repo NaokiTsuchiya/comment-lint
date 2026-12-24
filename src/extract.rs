@@ -53,6 +53,9 @@ static YAML_DATE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("the pattern is valid")
 });
 
+static SCRIPT_METADATA_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^# /// [a-zA-Z0-9-]+$").expect("the pattern is valid"));
+
 pub fn extract(source: &str, language: Language) -> Extraction {
     let Some(grammar) = language.grammar() else {
         return dockerfile::extract(source);
@@ -85,6 +88,9 @@ pub fn extract(source: &str, language: Language) -> Extraction {
         pending[first..].reverse();
     }
 
+    if language == Language::Python {
+        comments = join_script_metadata(source, comments);
+    }
     Extraction {
         comments,
         syntax_error: tree.root_node().has_error(),
@@ -97,7 +103,52 @@ fn is_string_content(node: Node) -> bool {
 }
 
 fn is_shebang(source: &str, node: Node, language: Language) -> bool {
-    language == Language::Shell && node.start_byte() == 0 && source.starts_with("#!")
+    matches!(language, Language::Shell | Language::Python)
+        && node.start_byte() == 0
+        && source.starts_with("#!")
+}
+
+fn join_script_metadata(source: &str, comments: Vec<Comment>) -> Vec<Comment> {
+    let mut joined = Vec::with_capacity(comments.len());
+    let mut rest = comments.as_slice();
+    while let Some((first, after)) = rest.split_first() {
+        let length = script_metadata_lines(source, rest);
+        let Some(last) = length.checked_sub(1).map(|index| &rest[index]) else {
+            joined.push(first.clone());
+            rest = after;
+            continue;
+        };
+        let text: Vec<&str> = rest[..length]
+            .iter()
+            .map(|comment| comment.text.as_str())
+            .collect();
+        joined.push(Comment {
+            end_line: last.end_line,
+            text: text.join("\n"),
+            span: first.span.start..last.span.end,
+            ..first.clone()
+        });
+        rest = &rest[length..];
+    }
+    joined
+}
+
+fn script_metadata_lines(source: &str, comments: &[Comment]) -> usize {
+    let raw = |comment: &Comment| source[comment.span.clone()].trim_end();
+    if !SCRIPT_METADATA_START.is_match(raw(&comments[0])) {
+        return 0;
+    }
+    comments
+        .iter()
+        .zip(comments[0].line..)
+        .take_while(|(comment, line)| {
+            let raw = raw(comment);
+            comment.line == *line && comment.column == 1 && (raw == "#" || raw.starts_with("# "))
+        })
+        .enumerate()
+        .filter(|(_, (comment, _))| raw(comment) == "# ///")
+        .last()
+        .map_or(0, |(index, _)| index + 1)
 }
 
 fn jsx_braces(node: Node) -> Option<Node> {

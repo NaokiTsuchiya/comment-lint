@@ -1,0 +1,27 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  6-6:1 file-header: a comment at the top of a file, detached from code, is not allowed
+  11-11:25 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  15-15:18 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  16-16:16 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  25-27:5 max-lines: comments are limited to 2 lines
+  30-30:5 forbidden-pattern: link the TODO to an issue
+list --all (* is left out without --all)
+* 2-5:1 line: "/// script\nrequires-python = \">=3.12\"\ndependencies = [\"httpx\"]\n///"
+  6-6:1 line: "A header for the module."
+* 10-10:12 line after "import os  ": "noqa: F401"
+  11-11:25 line after "from typing import Any  ": "used below"
+  13-13:15 line after "TIMEOUT = 30  ": "must stay below 60"
+  14-14:18 line after "NAME = \"sample\"  ": "name"
+  15-15:18 line after "LIMITS = [1, 2]  ": "list"
+  16-16:16 line after "DEBUG = False  ": "flag"
+  19-20:1 line: "never call this twice:\nthe lock is not reentrant"
+  25-27:5 line: "one\ntwo\nthree"
+  29-30:5 line: "TODO(#3): do not drop\nTODO raise"
+* 31-31:24 line after "    return fetch(url)  ": "type: ignore[no-any-return]"
+  34-34:1 line: "mypy cannot see the plugin"
+* 35-35:1 line: "type: ignore"
+* 36-36:18 line after "def fetch(url):  ": "pragma: no cover"
