@@ -174,6 +174,7 @@ impl Project {
 struct Source {
     path: PathBuf,
     from_root: PathBuf,
+    from_base: PathBuf,
     language: Language,
     text: String,
     comments: Vec<Comment>,
@@ -277,6 +278,7 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         sources.push(Source {
             path,
             from_root,
+            from_base,
             language,
             text,
             comments: extraction.comments,
@@ -297,11 +299,11 @@ fn touched(added: &Option<Added>, path: &Path, first: usize, last: usize) -> boo
 
 fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let project = Project::open(config)?;
-    let settings = &project.settings;
     let input = read(&args.selection, &project)?;
     let mut found: Vec<Located<Violation>> = Vec::new();
     for source in &input.sources {
-        let violations = rules::check(&source.text, source.language, &source.comments, settings);
+        let settings = project.settings.for_path(&source.from_base);
+        let violations = rules::check(&source.text, source.language, &source.comments, &settings);
         found.extend(
             violations
                 .into_iter()
@@ -375,17 +377,17 @@ fn escape_property(text: &str) -> String {
 
 fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let project = Project::open(config)?;
-    let settings = &project.settings;
     let input = read(&args.selection, &project)?;
     let complete = input.is_complete();
     let mut found: Vec<Located<Comment>> = Vec::new();
     for source in input.sources {
+        let settings = project.settings.for_path(&source.from_base);
         let path = source.path;
         found.extend(
             source
                 .comments
                 .into_iter()
-                .filter(|comment| args.all || !is_tool_comment(comment, settings))
+                .filter(|comment| args.all || !is_tool_comment(comment, &settings))
                 .filter(|comment| {
                     touched(
                         &input.added,

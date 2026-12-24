@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,6 +63,26 @@ pub struct Config {
     exclude: Vec<String>,
     directives: DirectivesConfig,
     rules: RulesConfig,
+    overrides: Vec<OverrideConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverrideConfig {
+    files: Vec<String>,
+    disable: Vec<RuleName>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum RuleName {
+    BlockComment,
+    Docblock,
+    FileHeader,
+    MaxLines,
+    RequiredPattern,
+    ForbiddenPattern,
+    TrailingNote,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -202,7 +223,7 @@ struct AllowConfig {
     message: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Settings {
     pub exclude: GlobSet,
     pub directives: Directives,
@@ -213,14 +234,52 @@ pub struct Settings {
     pub required_pattern: Option<RequiredPattern>,
     pub forbidden_pattern: Option<ForbiddenPattern>,
     pub trailing_note: Option<TrailingNote>,
+    overrides: Vec<Override>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+struct Override {
+    files: GlobSet,
+    disable: Vec<RuleName>,
+}
+
+impl Settings {
+    pub fn for_path(&self, path: &Path) -> Cow<'_, Self> {
+        let disabled: Vec<RuleName> = self
+            .overrides
+            .iter()
+            .filter(|entry| entry.files.is_match(path))
+            .flat_map(|entry| entry.disable.iter().copied())
+            .collect();
+        if disabled.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut settings = self.clone();
+        for rule in disabled {
+            settings.disable(rule);
+        }
+        Cow::Owned(settings)
+    }
+
+    fn disable(&mut self, rule: RuleName) {
+        match rule {
+            RuleName::BlockComment => self.block_comment = None,
+            RuleName::Docblock => self.docblock = None,
+            RuleName::FileHeader => self.file_header = None,
+            RuleName::MaxLines => self.max_lines = None,
+            RuleName::RequiredPattern => self.required_pattern = None,
+            RuleName::ForbiddenPattern => self.forbidden_pattern = None,
+            RuleName::TrailingNote => self.trailing_note = None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Toggle {
     pub message: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Docblock {
     pub message: Option<String>,
     exact: Vec<String>,
@@ -234,26 +293,26 @@ impl Docblock {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MaxLines {
     pub message: Option<String>,
     pub max: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RequiredPattern {
     pub message: Option<String>,
     pub pattern: Regex,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ForbiddenPattern {
     pub message: Option<String>,
     pub patterns: Vec<Regex>,
     pub except: Vec<Regex>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TrailingNote {
     pub message: Option<String>,
     pub max_length: usize,
@@ -261,7 +320,7 @@ pub struct TrailingNote {
     pub allow: Vec<Allow>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Allow {
     pub code: Regex,
     pub text: Option<Regex>,
@@ -373,6 +432,17 @@ impl Config {
                         .collect::<Result<_, _>>()?,
                 }),
             },
+            overrides: self
+                .overrides
+                .into_iter()
+                .map(|entry| {
+                    Ok(Override {
+                        files: globs(&entry.files)
+                            .map_err(|error| ConfigError(format!("overrides.files: {error}")))?,
+                        disable: entry.disable,
+                    })
+                })
+                .collect::<Result<_, ConfigError>>()?,
         })
     }
 }

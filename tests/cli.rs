@@ -570,6 +570,52 @@ fn list_leaves_out_directives_and_allowed_notes() {
 }
 
 #[test]
+fn overrides_switch_rules_off_by_path() {
+    let repo = Repo::new();
+    let source = "a(); /* b */\n";
+    repo.write("a.ts", source)
+        .write("app/a.ts", source)
+        .write("app/gen/a.ts", source)
+        .write("gen/a.ts", source)
+        .write(
+            "comment-lint.toml",
+            "[[overrides]]\nfiles = ['app/gen/**']\ndisable = ['block-comment']\n",
+        );
+    let reported = |directory: &str, args: &[&str]| -> Vec<String> {
+        repo.run_in(directory, args)
+            .stdout
+            .lines()
+            .map(|line| line.split(':').next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(reported(".", &["check"]), ["a.ts", "app/a.ts", "gen/a.ts"]);
+    assert_eq!(reported("app", &["check"]), ["a.ts"]);
+    assert_eq!(reported("app", &["check", "gen/a.ts"]), [] as [&str; 0]);
+
+    repo.write(
+        "app/.comment-lint.toml",
+        "[[overrides]]\nfiles = ['gen/**']\ndisable = ['block-comment']\n",
+    );
+    assert_eq!(reported("app", &["check"]), ["a.ts"]);
+    assert_eq!(reported(".", &["check", "gen"]), ["gen/a.ts"]);
+
+    let explicit = ["check", "--config", ".comment-lint.toml", ".."];
+    assert_eq!(reported("app", &explicit), ["../a.ts", "a.ts", "gen/a.ts"]);
+}
+
+#[test]
+fn list_follows_the_overrides() {
+    let repo = Repo::new();
+    repo.write("a.yml", "a: 1 # one\n")
+        .write("gen/a.yml", "a: 1 # one\n")
+        .write(
+            "comment-lint.toml",
+            "[[rules.trailing-note.allow]]\ncode = '^a: '\n[[overrides]]\nfiles = ['gen/**']\ndisable = ['trailing-note']\n",
+        );
+    assert_eq!(repo.run(&["list"]).stdout, "gen/a.yml:1: one\n");
+}
+
+#[test]
 fn list_keeps_notes_when_the_allowed_form_does_not_match_or_the_rule_is_off() {
     let repo = Repo::new();
     repo.write("a.yml", "a: 1 # one\nb: 2 # two\n").write(
