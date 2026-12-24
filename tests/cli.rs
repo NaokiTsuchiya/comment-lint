@@ -452,7 +452,7 @@ fn changed_since_keeps_comments_on_added_lines() {
     let run = repo.run(&["list", "--changed-since", "main"]);
     assert_eq!(
         run.stdout,
-        "edited.toml:3: added\ngrown.toml:4: c\nnew.toml:1: new header\n"
+        "edited.toml:3: added\ngrown.toml:2: a b c\nnew.toml:1: new header\n"
     );
 
     let run = repo.run(&["check", "--changed-since", "HEAD"]);
@@ -566,6 +566,50 @@ fn list_leaves_out_directives_and_allowed_notes() {
     assert_eq!(
         serde_json::from_str::<Value>(&run.stdout).unwrap(),
         expected
+    );
+}
+
+#[test]
+fn list_joins_a_run_of_line_comments() {
+    let repo = Repo::new();
+    repo.write(
+        "a.ts",
+        "a();\n  // one,\n  // two.\nb(); // note\n// reason\n// @ts-expect-error\nc();\n/* block */\n// three\nd();\n",
+    )
+    .write("b.tsx", "const a = (\n  <p>\n    {/* one */}\n    {/* two */}\n  </p>\n);\n")
+    .commit();
+    let run = repo.run(&["list"]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    assert_eq!(
+        run.stdout,
+        "a.ts:2: one, two.\na.ts:4: note\na.ts:5: reason\na.ts:8: block\na.ts:9: three\nb.tsx:3: one two\n"
+    );
+    assert_eq!(
+        repo.run(&["list", "--all", "a.ts"]).stdout,
+        "a.ts:2: one, two.\na.ts:4: note\na.ts:5: reason\na.ts:6: @ts-expect-error\na.ts:8: block\na.ts:9: three\n"
+    );
+
+    let run = repo.run(&["list", "--format", "json", "a.ts"]);
+    let report = serde_json::from_str::<Value>(&run.stdout).unwrap();
+    let expected = serde_json::json!({
+        "path": "a.ts",
+        "line": 2,
+        "end_line": 3,
+        "column": 3,
+        "kind": "line",
+        "trailing": false,
+        "code": "  ",
+        "text": "one,\ntwo."
+    });
+    assert_eq!(report["comments"][0], expected);
+
+    repo.write(
+        "a.ts",
+        "a();\n  // one,\n  // two!\nb(); // note\n// reason\n// @ts-expect-error\nc();\n/* block */\n// three\nd();\n",
+    );
+    assert_eq!(
+        repo.run(&["list", "--changed-since", "HEAD"]).stdout,
+        "a.ts:2: one, two!\n"
     );
 }
 

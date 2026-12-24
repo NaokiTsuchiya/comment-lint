@@ -526,6 +526,67 @@ fn pattern_rules_can_be_disabled_with_their_patterns_set() {
 }
 
 #[test]
+fn a_forbidden_pattern_can_have_its_own_message_and_exceptions() {
+    let config = r#"
+[rules.forbidden-pattern]
+message = "shared"
+patterns = [
+  'old',
+  { pattern = 'TODO', except = ['TODO\(#\d+\)'], message = "link the TODO" },
+  { pattern = '#\d+', message = "no bare numbers" },
+  { pattern = 'new' },
+]
+except = ['renewal', 'TODO list']
+"#;
+    let message = |config: &str, comment: &str| -> Option<String> {
+        let source = format!("a = 1\n# {comment}\nb = 2\n");
+        let comments = extract(&source, Language::Toml).comments;
+        let found = check(&source, Language::Toml, &comments, &settings(config));
+        assert!(found.len() <= 1, "{found:?}");
+        found.into_iter().next().map(|violation| violation.message)
+    };
+    for (comment, expected) in [
+        ("old", Some("shared")),
+        ("new", Some("shared")),
+        ("TODO fix", Some("link the TODO")),
+        ("old TODO #2", Some("shared")),
+        ("TODO #2", Some("link the TODO")),
+        ("TODO(#1) fix", Some("no bare numbers")),
+        ("TODO(1) fix", Some("link the TODO")),
+        ("TODO list", None),
+        ("renewal", None),
+        ("plain", None),
+    ] {
+        assert_eq!(message(config, comment).as_deref(), expected, "{comment}");
+    }
+
+    let config = "[rules.forbidden-pattern]\npatterns = [{ pattern = 'new' }]\n";
+    assert_eq!(
+        message(config, "new").as_deref(),
+        Some("comment matches the forbidden pattern `new`")
+    );
+}
+
+#[test]
+fn a_forbidden_pattern_is_a_regex_or_a_table_with_known_keys() {
+    for (patterns, expected) in [
+        (
+            "[1]",
+            "expected a regex, or a table with pattern, message and except",
+        ),
+        (
+            "[{ pattern = 'a', mesage = 'x' }]",
+            "unknown field `mesage`",
+        ),
+        ("[{ message = 'x' }]", "missing field `pattern`"),
+    ] {
+        let config = format!("[rules.forbidden-pattern]\npatterns = {patterns}\n");
+        let error = Config::parse(&config).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn config_errors_name_the_field() {
     for (config, field) in [
         ("exclude = ['a/**/[']", "exclude: "),
@@ -533,6 +594,22 @@ fn config_errors_name_the_field() {
         (
             "[[overrides]]\nfiles = ['a/**/[']\ndisable = []",
             "overrides.files: ",
+        ),
+        (
+            "[rules.forbidden-pattern]\npatterns = ['(']",
+            "rules.forbidden-pattern.patterns: ",
+        ),
+        (
+            "[rules.forbidden-pattern]\npatterns = [{ pattern = '(' }]",
+            "rules.forbidden-pattern.patterns: ",
+        ),
+        (
+            "[rules.forbidden-pattern]\npatterns = [{ pattern = 'a', except = ['('] }]",
+            "rules.forbidden-pattern.patterns.except: ",
+        ),
+        (
+            "[rules.forbidden-pattern]\npatterns = ['a']\nexcept = ['(']",
+            "rules.forbidden-pattern.except: ",
         ),
         (
             "[[rules.trailing-note.allow]]\ncode = '('",

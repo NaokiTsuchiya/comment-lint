@@ -5,7 +5,7 @@ use crate::config::{Config, Settings};
 use crate::extract::{Kind, extract};
 use crate::git::parse_added;
 use crate::language::Language;
-use crate::rules::{RULES, Violation, check};
+use crate::rules::{RULES, Violation, check, runs};
 use proptest::prelude::*;
 use proptest::test_runner::{Config as Runner, RngSeed};
 
@@ -342,6 +342,42 @@ proptest! {
             prop_assert!(comments.iter().any(|comment| (comment.line, comment.column) == (violation.line, violation.column)));
             prop_assert!(comments.iter().any(|comment| comment.end_line == violation.end_line));
         }
+    }
+
+    #[test]
+    fn runs_hold_each_standalone_line_comment_once(source in noise(), language in language()) {
+        let settings = settings("");
+        let comments = extract(&source, language).comments;
+        let found = runs(&source, language, &comments, &settings);
+        let mut starts = Vec::new();
+        for run in &found {
+            for pair in run.comments.windows(2) {
+                prop_assert_eq!(pair[0].end_line + 1, pair[1].line);
+            }
+            for comment in &run.comments {
+                prop_assert!(!comment.trailing && comment.is_line_like());
+                prop_assert!(!settings.directives.is_match(&comment.text));
+                starts.push(comment.span.start);
+            }
+            let joined = run.joined();
+            let (first, last) = (run.comments[0], run.comments[run.comments.len() - 1]);
+            prop_assert_eq!((joined.line, joined.column, joined.kind), (first.line, first.column, first.kind));
+            prop_assert_eq!((joined.end_line, joined.span), (last.end_line, first.span.start..last.span.end));
+            let texts: Vec<&str> = joined.text.split('\n').collect();
+            let lines: Vec<&str> = run.comments.iter().flat_map(|comment| comment.text.split('\n')).collect();
+            prop_assert_eq!(texts, lines);
+        }
+        let standalone = comments
+            .iter()
+            .filter(|comment| comment.kind == Kind::Line && !comment.trailing)
+            .filter(|comment| !settings.directives.is_match(&comment.text));
+        for comment in standalone {
+            prop_assert!(starts.contains(&comment.span.start), "{:?}", comment);
+        }
+        let total = starts.len();
+        starts.sort_unstable();
+        starts.dedup();
+        prop_assert_eq!(starts.len(), total);
     }
 
     #[test]
