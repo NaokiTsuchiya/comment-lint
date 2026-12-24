@@ -10,7 +10,7 @@
   ],
   "properties": {
     "comments": {
-      "description": "Comments, without tool directives and allowed trailing notes unless --all is given.",
+      "description": "Comments, without tool directives and allowed trailing notes unless --all is given. Line comments on consecutive lines, with no code before them, are one comment.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/comment"
@@ -58,7 +58,7 @@
           "minimum": 1
         },
         "kind": {
-          "description": "line: a line comment. block: /* */. doc: /** */ in PHP, JavaScript and TypeScript.",
+          "description": "line: one or more line comments. block: /* */. doc: /** */ in PHP, JavaScript and TypeScript.",
           "type": "string",
           "enum": [
             "line",

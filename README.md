@@ -42,9 +42,9 @@ comment-lint explain trailing-note
 
 `check` exits with 0 when clean, 1 on violations and 2 on a usage, config, read or write error. A reader that closes the output early, as in `comment-lint check | head`, does not change the exit code.
 
-`list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given.
+`list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
 
-`--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included.
+`--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed.
 
 Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. A symbolic link to a file is read only when it is named itself. To leave files out, set `exclude` in the configuration.
 
@@ -137,7 +137,10 @@ pattern = '\b(must not|do not|never)\b'
 message = "say what must not change, and why"
 
 [rules.forbidden-pattern]
-patterns = ['\b(previously|formerly|used to)\b']
+patterns = [
+  '\b(previously|formerly|used to)\b',
+  { pattern = '\bTODO\b', except = ['TODO\(#\d+\):'], message = "write TODO(#issue): so the task can be found" },
+]
 except = ['used to it']
 
 [rules.trailing-note]
@@ -161,6 +164,8 @@ disable = ["docblock"]
 ```
 
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
+
+An entry of `forbidden-pattern.patterns` is a regex, or a table with `pattern` and, for that pattern alone, its own `message` and `except`. The `except` of the rule applies to every entry, and its `message` to the entries that have none. A comment is reported once, with the message of the first entry that matches.
 
 `[[overrides]]` switches the rules in `disable` off for the files that match one of `files`. The other rules still apply to those files, so a header that `file-header` no longer reports is still held to `max-lines`. A file that matches several entries has the rules of all of them switched off. `list` follows the same entries: where `trailing-note` is off, it keeps the notes that `allow` would leave out.
 

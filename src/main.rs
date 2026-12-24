@@ -7,6 +7,7 @@ mod rules;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use crate::config::{Config, Settings};
 use crate::extract::{Comment, extract};
 use crate::git::{Added, Location};
 use crate::language::Language;
-use crate::rules::{RULES, Violation};
+use crate::rules::{RULES, Run, Violation};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -380,14 +381,26 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let input = read(&args.selection, &project)?;
     let complete = input.is_complete();
     let mut found: Vec<Located<Comment>> = Vec::new();
-    for source in input.sources {
+    for source in &input.sources {
         let settings = project.settings.for_path(&source.from_base);
-        let path = source.path;
+        let runs = rules::runs(&source.text, source.language, &source.comments, &settings);
+        let joined: HashSet<usize> = runs
+            .iter()
+            .flat_map(|run| &run.comments)
+            .map(|comment| comment.span.start)
+            .collect();
+        let mut comments: Vec<Comment> = source
+            .comments
+            .iter()
+            .filter(|comment| !joined.contains(&comment.span.start))
+            .filter(|comment| args.all || !is_tool_comment(comment, &settings))
+            .cloned()
+            .chain(runs.iter().map(Run::joined))
+            .collect();
+        comments.sort_by_key(|comment| comment.span.start);
         found.extend(
-            source
-                .comments
+            comments
                 .into_iter()
-                .filter(|comment| args.all || !is_tool_comment(comment, &settings))
                 .filter(|comment| {
                     touched(
                         &input.added,
@@ -397,7 +410,7 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
                     )
                 })
                 .map(|item| Located {
-                    path: path.display().to_string(),
+                    path: source.path.display().to_string(),
                     item,
                 }),
         );

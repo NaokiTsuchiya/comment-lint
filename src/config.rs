@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Deserializer, MapAccess, Visitor};
 
 use crate::directive::Directives;
 use crate::git::Location;
@@ -178,8 +180,48 @@ impl Default for RequiredPatternConfig {
 struct ForbiddenPatternConfig {
     enabled: bool,
     message: Option<String>,
-    patterns: Vec<String>,
+    patterns: Vec<ForbiddenConfig>,
     except: Vec<String>,
+}
+
+#[derive(Debug)]
+struct ForbiddenConfig(ForbiddenTable);
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForbiddenTable {
+    pattern: String,
+    message: Option<String>,
+    #[serde(default)]
+    except: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for ForbiddenConfig {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ForbiddenVisitor)
+    }
+}
+
+struct ForbiddenVisitor;
+
+impl<'de> Visitor<'de> for ForbiddenVisitor {
+    type Value = ForbiddenConfig;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a regex, or a table with pattern, message and except")
+    }
+
+    fn visit_str<E>(self, pattern: &str) -> Result<Self::Value, E> {
+        Ok(ForbiddenConfig(ForbiddenTable {
+            pattern: pattern.to_string(),
+            message: None,
+            except: Vec::new(),
+        }))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        ForbiddenTable::deserialize(MapAccessDeserializer::new(map)).map(ForbiddenConfig)
+    }
 }
 
 impl Default for ForbiddenPatternConfig {
@@ -307,8 +349,13 @@ pub struct RequiredPattern {
 
 #[derive(Debug, Clone)]
 pub struct ForbiddenPattern {
+    pub patterns: Vec<Forbidden>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Forbidden {
+    pub pattern: Regex,
     pub message: Option<String>,
-    pub patterns: Vec<Regex>,
     pub except: Vec<Regex>,
 }
 
@@ -403,17 +450,7 @@ impl Config {
                 && !rules.forbidden_pattern.patterns.is_empty()
             {
                 false => None,
-                true => Some(ForbiddenPattern {
-                    message: rules.forbidden_pattern.message,
-                    patterns: regexes(
-                        "rules.forbidden-pattern.patterns",
-                        &rules.forbidden_pattern.patterns,
-                    )?,
-                    except: regexes(
-                        "rules.forbidden-pattern.except",
-                        &rules.forbidden_pattern.except,
-                    )?,
-                }),
+                true => Some(forbidden_pattern(rules.forbidden_pattern)?),
             },
             trailing_note: match rules.trailing_note.enabled {
                 false => None,
@@ -466,6 +503,23 @@ fn docblock(message: Option<String>, tags: &[String]) -> Docblock {
             .map(|tag| tag.trim_end_matches('*').to_string())
             .collect(),
     }
+}
+
+fn forbidden_pattern(config: ForbiddenPatternConfig) -> Result<ForbiddenPattern, ConfigError> {
+    let shared = regexes("rules.forbidden-pattern.except", &config.except)?;
+    let patterns = config
+        .patterns
+        .into_iter()
+        .map(|ForbiddenConfig(entry)| {
+            let own = regexes("rules.forbidden-pattern.patterns.except", &entry.except)?;
+            Ok(Forbidden {
+                pattern: regex("rules.forbidden-pattern.patterns", &entry.pattern)?,
+                message: entry.message.or_else(|| config.message.clone()),
+                except: shared.iter().cloned().chain(own).collect(),
+            })
+        })
+        .collect::<Result<_, ConfigError>>()?;
+    Ok(ForbiddenPattern { patterns })
 }
 
 fn allow(config: AllowConfig) -> Result<Allow, ConfigError> {

@@ -58,7 +58,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: FORBIDDEN_PATTERN,
         summary: "A comment must not match any of the patterns.",
-        detail: "Reports every comment, tool directives included, that matches one of patterns. A match that lies inside a match of except is ignored. Off until patterns is set.\n\nOptions: enabled, message, patterns (regex list), except (regex list).",
+        detail: "Reports every comment, tool directives included, that matches one of patterns, with the message of the first pattern that matches. A match that lies inside a match of except is ignored. Off until patterns is set.\n\nOptions: enabled, message, patterns (list of regexes, or of tables with pattern and, for that pattern alone, message and except), except (regex list).",
     },
     RuleInfo {
         id: TRAILING_NOTE,
@@ -77,7 +77,7 @@ pub fn check(
     for comment in comments {
         inspect(comment, settings, &mut violations);
     }
-    inspect_groups(source, language, comments, settings, &mut violations);
+    inspect_runs(source, language, comments, settings, &mut violations);
     violations.sort_by_key(|violation| (violation.line, violation.column));
     violations
 }
@@ -134,21 +134,21 @@ fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violatio
 }
 
 fn forbidden(comment: &Comment, rule: &ForbiddenPattern) -> Option<String> {
-    let excepted: Vec<(usize, usize)> = rule
-        .except
-        .iter()
-        .flat_map(|pattern| pattern.find_iter(&comment.text))
-        .map(|found| (found.start(), found.end()))
-        .collect();
-    let pattern = rule.patterns.iter().find(|pattern| {
-        pattern.find_iter(&comment.text).any(|found| {
+    let entry = rule.patterns.iter().find(|entry| {
+        let excepted: Vec<(usize, usize)> = entry
+            .except
+            .iter()
+            .flat_map(|pattern| pattern.find_iter(&comment.text))
+            .map(|found| (found.start(), found.end()))
+            .collect();
+        entry.pattern.find_iter(&comment.text).any(|found| {
             !excepted
                 .iter()
                 .any(|&(start, end)| start <= found.start() && found.end() <= end)
         })
     })?;
-    Some(message(&rule.message, || {
-        format!("comment matches the forbidden pattern `{pattern}`")
+    Some(message(&entry.message, || {
+        format!("comment matches the forbidden pattern `{}`", entry.pattern)
     }))
 }
 
@@ -252,13 +252,34 @@ enum Placement {
     Code,
 }
 
-fn inspect_groups(
+pub struct Run<'a> {
+    pub comments: Vec<&'a Comment>,
+    placement: Placement,
+}
+
+impl Run<'_> {
+    pub fn joined(&self) -> Comment {
+        let (first, last) = (self.comments[0], self.comments[self.comments.len() - 1]);
+        let text: Vec<&str> = self
+            .comments
+            .iter()
+            .map(|comment| comment.text.as_str())
+            .collect();
+        Comment {
+            end_line: last.end_line,
+            text: text.join("\n"),
+            span: first.span.start..last.span.end,
+            ..first.clone()
+        }
+    }
+}
+
+pub fn runs<'a>(
     source: &str,
     language: Language,
-    comments: &[Comment],
+    comments: &'a [Comment],
     settings: &Settings,
-    violations: &mut Vec<Violation>,
-) {
+) -> Vec<Run<'a>> {
     let mut standalone: HashMap<usize, &Comment> = HashMap::new();
     for comment in comments.iter().filter(|comment| !comment.trailing) {
         standalone.entry(comment.line).or_insert(comment);
@@ -267,7 +288,16 @@ fn inspect_groups(
     let lines: Vec<&str> = source.lines().collect();
     let code = without_comments(source, comments);
     let code: Vec<&str> = code.split('\n').collect();
+    let mut runs: Vec<Run> = Vec::new();
     let mut group: Vec<&Comment> = Vec::new();
+    let mut close = |group: &mut Vec<&'a Comment>, placement: Placement| {
+        if !group.is_empty() {
+            runs.push(Run {
+                comments: std::mem::take(group),
+                placement,
+            });
+        }
+    };
     let mut seen_code = false;
     let mut resume = 0;
     for (index, line) in lines.iter().enumerate() {
@@ -276,15 +306,15 @@ fn inspect_groups(
         }
         if let Some(comment) = standalone.get(&(index + 1)) {
             if settings.directives.is_match(&comment.text) {
-                flush(&mut group, Placement::DirectiveReason, settings, violations);
+                close(&mut group, Placement::DirectiveReason);
             } else if comment.is_line_like() {
                 group.push(comment);
             } else {
-                flush(&mut group, Placement::Code, settings, violations);
+                close(&mut group, Placement::Code);
             }
             resume = comment.end_line;
             if !code[comment.end_line - 1].trim().is_empty() {
-                flush(&mut group, Placement::Code, settings, violations);
+                close(&mut group, Placement::Code);
                 seen_code = true;
             }
             continue;
@@ -295,7 +325,7 @@ fn inspect_groups(
         } else {
             Placement::Code
         };
-        flush(&mut group, placement, settings, violations);
+        close(&mut group, placement);
         if !blank && !is_preamble(language, index, line) {
             seen_code = true;
         }
@@ -305,7 +335,22 @@ fn inspect_groups(
     } else {
         Placement::Header
     };
-    flush(&mut group, placement, settings, violations);
+    close(&mut group, placement);
+    runs
+}
+
+fn inspect_runs(
+    source: &str,
+    language: Language,
+    comments: &[Comment],
+    settings: &Settings,
+    violations: &mut Vec<Violation>,
+) {
+    for run in runs(source, language, comments, settings) {
+        if let Some((rule, message)) = group_violation(&run.comments, run.placement, settings) {
+            violations.push(violation(&run.joined(), rule, message));
+        }
+    }
 }
 
 fn without_comments(source: &str, comments: &[Comment]) -> String {
@@ -330,27 +375,6 @@ fn is_preamble(language: Language, index: usize, line: &str) -> bool {
         Language::Yaml => line.trim() == "---",
         Language::Hcl | Language::Toml => false,
     }
-}
-
-fn flush(
-    group: &mut Vec<&Comment>,
-    placement: Placement,
-    settings: &Settings,
-    violations: &mut Vec<Violation>,
-) {
-    let (Some(first), Some(last)) = (group.first(), group.last()) else {
-        return;
-    };
-    if let Some((rule, found)) = group_violation(group, placement, settings) {
-        violations.push(Violation {
-            line: first.line,
-            end_line: last.end_line,
-            column: first.column,
-            rule,
-            message: found,
-        });
-    }
-    group.clear();
 }
 
 fn group_violation(
