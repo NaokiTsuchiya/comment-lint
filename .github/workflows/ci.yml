@@ -66,6 +66,27 @@ jobs:
           tool: cargo-llvm-cov@0.9.1
       - run: cargo llvm-cov --locked --fail-under-lines 100
 
+  mutants:
+    name: Mutants (changed lines)
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-mutants@27.1.0
+      # do not diff against the base branch: HEAD is the merge commit of the
+      # pull request, and its first parent is the base it was merged into
+      - run: git diff HEAD^1 HEAD > "$RUNNER_TEMP/head.diff"
+      - run: cargo mutants --no-shuffle --jobs 2 --in-diff "$RUNNER_TEMP/head.diff"
+
   lint:
     name: Lint
     runs-on: ubuntu-26.04
@@ -138,7 +159,7 @@ jobs:
   required:
     name: Required
     if: ${{ always() && github.event_name != 'push' }}
-    needs: [test, crate, coverage, lint, package]
+    needs: [test, crate, coverage, mutants, lint, package]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

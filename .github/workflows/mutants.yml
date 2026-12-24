@@ -1,14 +1,8 @@
 name: Mutants
 
 on:
-  pull_request:
-    paths:
-      - src/**
-      - tests/**
-      - Cargo.toml
-      - Cargo.lock
-      - .cargo/mutants.toml
-      - .github/workflows/mutants.yml
+  schedule:
+    - cron: "11 19 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -19,15 +13,26 @@ defaults:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   mutants:
-    name: Mutants
+    name: Mutants (shard ${{ matrix.shard }})
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read # checkout
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    outputs:
+      missed0: ${{ steps.missed.outputs.missed0 }}
+      missed1: ${{ steps.missed.outputs.missed1 }}
+      missed2: ${{ steps.missed.outputs.missed2 }}
+      missed3: ${{ steps.missed.outputs.missed3 }}
+    env:
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,4 +41,38 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-mutants@27.1.0
-      - run: cargo mutants --no-shuffle --jobs 2
+      - id: mutants
+        run: cargo mutants --no-shuffle --jobs 2 --shard "$SHARD/4"
+      - id: missed
+        if: ${{ failure() && steps.mutants.outcome == 'failure' }}
+        run: |
+          cat mutants.out/missed.txt mutants.out/timeout.txt > uncaught.txt
+          {
+            echo "missed$SHARD<<END_OF_MUTANTS"
+            head -n 20 uncaught.txt
+            echo END_OF_MUTANTS
+          } >> "$GITHUB_OUTPUT"
+
+  issue:
+    name: Issue
+    needs: mutants
+    if: ${{ failure() && github.event_name == 'schedule' && format('{0}{1}{2}{3}', needs.mutants.outputs.missed0, needs.mutants.outputs.missed1, needs.mutants.outputs.missed2, needs.mutants.outputs.missed3) != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # report the mutants
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Mutants are not caught
+          MISSED: ${{ format('{0}{1}{2}{3}', needs.mutants.outputs.missed0, needs.mutants.outputs.missed1, needs.mutants.outputs.missed2, needs.mutants.outputs.missed3) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s\n' "\`cargo mutants --no-shuffle\` leaves these mutants uncaught at $GITHUB_SHA." "" '```' "$MISSED" '```' "" "$RUN_URL" > body.md
+          number="$(gh issue list --app github-actions --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --label bug --body-file body.md
+          fi
