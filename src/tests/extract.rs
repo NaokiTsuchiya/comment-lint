@@ -252,6 +252,81 @@ fi
 }
 
 #[test]
+fn python() {
+    let source = r##"#!/usr/bin/env python3
+# head
+"""Docstring. # not"""
+a = '# not'  # tail
+b = f"# not {a  # inner
+}"
+def f():
+    """
+    # not
+    """
+    # body
+    return a  #tight
+"##;
+    assert_eq!(
+        found(source, Language::Python),
+        [
+            line(2, "head"),
+            trailing(4, "tail"),
+            trailing(5, "inner"),
+            line(11, "body"),
+            trailing(12, "tight")
+        ]
+    );
+}
+
+#[test]
+fn python_script_metadata_is_one_comment() {
+    let block = "# /// script\n# dependencies = [\n#   \"a\",\n# ]\n#\n# ///\n";
+    let text = "/// script\ndependencies = [\n\"a\",\n]\n\n///";
+    let source = format!("# before\n{block}# after\na = 1\n");
+    let extraction = extract(&source, Language::Python);
+    let [before, metadata, after] = &extraction.comments[..] else {
+        panic!("{:?}", extraction.comments);
+    };
+    assert_eq!((before.line, before.end_line), (1, 1));
+    assert_eq!((metadata.line, metadata.end_line), (2, 7));
+    assert_eq!(metadata.text, text);
+    assert_eq!(&source[metadata.span.clone()], block.trim_end());
+    assert_eq!((after.line, after.end_line), (8, 8));
+
+    assert_eq!(
+        found(&block.replace('\n', "\r\n"), Language::Python),
+        [line(1, text)]
+    );
+    let nested = "# /// script\n# ///\n# x\n# ///\n";
+    assert_eq!(
+        found(nested, Language::Python),
+        [line(1, "/// script\n///\nx\n///")]
+    );
+    assert_eq!(found(block, Language::Toml).len(), 6);
+}
+
+#[test]
+fn python_comments_that_are_not_script_metadata_stay_apart() {
+    for source in [
+        "# /// script\n# a\n",
+        "# /// script\n# a\n\n# ///\n",
+        "# /// script\n#a\n# ///\n",
+        "# /// script\nx = 1  # a\n# ///\n",
+        "# /// two words\n# a\n# ///\n",
+        "#/// script\n# a\n# ///\n",
+        "if x:\n    # /// script\n    # a\n    # ///\n    y\n",
+        "if x:\n    y\n# /// script\n    # ///\n",
+    ] {
+        let comments = found(source, Language::Python);
+        assert!(
+            comments.iter().all(|(.., text)| !text.contains('\n')),
+            "{source}"
+        );
+        assert_eq!(comments.len(), source.matches('#').count(), "{source}");
+    }
+}
+
+#[test]
 fn dockerfile() {
     let source = r##"# syntax=docker/dockerfile:1
 # head
@@ -409,6 +484,7 @@ fn reports_position_and_code_before_the_comment() {
 #[test]
 fn flags_syntax_errors() {
     assert!(extract("a = = 1\n", Language::Toml).syntax_error);
+    assert!(extract("a = = 1\n", Language::Python).syntax_error);
     assert!(extract("if\n", Language::Shell).syntax_error);
     let unterminated = extract("RUN <<A <<B\n# a\nA\n# b\n", Language::Dockerfile);
     assert!(unterminated.syntax_error);

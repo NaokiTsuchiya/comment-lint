@@ -130,6 +130,13 @@ fn preamble_lines_do_not_hide_a_file_header() {
         [(2, "file-header")]
     );
     assert_eq!(
+        found(
+            "#!/usr/bin/env python3\n# 全体の説明\n\nimport a\n",
+            Language::Python
+        ),
+        [(2, "file-header")]
+    );
+    assert_eq!(
         found("#!/bin/sh\n# 全体の説明\n\nmain\n", Language::Shell),
         [(2, "file-header")]
     );
@@ -173,6 +180,14 @@ fn directives_and_their_reason_lines_pass() {
 }
 
 #[test]
+fn python_tool_comments_pass() {
+    let source = "#!/usr/bin/env python3\n# /// script\n# requires-python = \">=3.12\"\n# dependencies = [\"a\"]\n# ///\n\nimport a  # noqa: F401\nf(a)  # type: ignore[arg-type]\n";
+    assert_eq!(found(source, Language::Python), []);
+    let source = "# /// script\n# a\n# b\n# ///\n# 1\n# 2\n# 3\nx = 1\n";
+    assert_eq!(found(source, Language::Python), [(5, "max-lines")]);
+}
+
+#[test]
 fn trailing_notes_follow_literals_only() {
     let source = "x = {\n  ids = [\"12345678\"] # x\n  max = \"7776000s\" # 90 days\n  retries = 3 # 回\n  list = [\n    \"12345678\", # bot\n  ]\n  timeout = 1000 # ms\n}\n";
     assert_eq!(found(source, Language::Hcl), [(2, "trailing-note")]);
@@ -204,6 +219,11 @@ fn trailing_notes_follow_literals_only() {
             Language::Php
         ),
         [(5, "trailing-note")]
+    );
+    let source = "A = 60  # 秒\nB = 'x'  # 注記\nC = 'a' 'b'  # 注記\nD = -1.5  # 注記\nE = {\n    'a': 1,  # 注記\n}\nF = None  # 注記\nG = f()  # 注記\n";
+    assert_eq!(
+        found(source, Language::Python),
+        [(8, "trailing-note"), (9, "trailing-note")]
     );
     let source = "PORT=8080 # 番\nA=\"x\" # 注記\nB='x' # 注記\nC=$'x' # 注記\nsleep 5 # 秒\nD=x # 注記\nE=(1 2) # 注記\nrun; # 注記\n";
     assert_eq!(
