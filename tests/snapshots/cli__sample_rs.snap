@@ -1,0 +1,29 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  2-4:1 docblock: doc comments are not allowed
+  6-6:1 required-pattern: comment does not match the required pattern `\b(must|never|do not)\b`
+  8-12:1 docblock: doc comments are not allowed
+  21-21:28 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  26-26:1 block-comment: block comments are not allowed
+  28-28:5 docblock: doc comments are not allowed
+  30-30:5 required-pattern: comment does not match the required pattern `\b(must|never|do not)\b`
+  34-36:1 max-lines: comments are limited to 2 lines
+  38-38:35 forbidden-pattern: link the TODO to an issue
+  38-38:35 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+list --all (* is left out without --all)
+  2-4:1 doc: "The crate.\n\nMore about it."
+  6-6:1 line: "A note below the first code."
+  8-12:1 doc: "Adds one.\n\n# Panics\n\nOn overflow."
+  14-15:5 line: "SAFETY: the caller must check\nthe upper bound"
+  16-16:15 line after "    value + 1 ": "one more"
+  19-19:26 line after "const TIMEOUT: u64 = 30; ": "must stay below 60"
+  20-20:30 line after "const NAME: &str = \"sample\"; ": "name"
+  21-21:28 line after "const DEBUG: bool = false; ": "flag"
+  26-26:1 block: "block"
+  28-28:5 doc: "Smallest."
+  30-30:5 line: "// not a doc comment"
+  34-36:1 line: "one\ntwo\nthree"
+  38-38:35 line after "    println!(\"http://localhost\"); ": "TODO raise"

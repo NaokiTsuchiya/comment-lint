@@ -7,6 +7,7 @@ pub enum Language {
     Tsx,
     JavaScript,
     Python,
+    Rust,
     Yaml,
     Hcl,
     Toml,
@@ -29,12 +30,13 @@ pub(crate) struct Grammar {
 
 impl Language {
     #[cfg(test)]
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Php,
         Self::TypeScript,
         Self::Tsx,
         Self::JavaScript,
         Self::Python,
+        Self::Rust,
         Self::Yaml,
         Self::Hcl,
         Self::Toml,
@@ -51,6 +53,7 @@ impl Language {
             Some("tsx") => Self::Tsx,
             Some("js" | "mjs" | "cjs" | "jsx") => Self::JavaScript,
             Some("py" | "pyi") => Self::Python,
+            Some("rs") => Self::Rust,
             Some("yml" | "yaml") => Self::Yaml,
             Some("tf" | "hcl" | "tfvars") => Self::Hcl,
             Some("toml") => Self::Toml,
@@ -88,6 +91,16 @@ impl Language {
             Self::Python => (
                 tree_sitter_python::LANGUAGE.into(),
                 &["string", "concatenated_string", "integer", "float"],
+            ),
+            Self::Rust => (
+                tree_sitter_rust::LANGUAGE.into(),
+                &[
+                    "string_literal",
+                    "raw_string_literal",
+                    "char_literal",
+                    "integer_literal",
+                    "float_literal",
+                ],
             ),
             Self::Yaml => (
                 tree_sitter_yaml::LANGUAGE.into(),
@@ -146,6 +159,7 @@ mod tests {
             ("a.py", Some(Language::Python)),
             ("a.pyi", Some(Language::Python)),
             ("a.pyc", None),
+            ("a.rs", Some(Language::Rust)),
             ("a.yml", Some(Language::Yaml)),
             ("dir/a.yaml", Some(Language::Yaml)),
             ("main.tf", Some(Language::Hcl)),

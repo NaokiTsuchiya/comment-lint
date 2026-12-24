@@ -188,6 +188,47 @@ fn python_tool_comments_pass() {
 }
 
 #[test]
+fn rust_doc_comments_are_docblocks_without_tags() {
+    let source = "//! Crate.\n\n/// 1\n/// 2\n/// 3\nfn f() {}\n\n/// @param x\nfn g() {}\n\n///\nfn h() {}\n";
+    let docblock = |line| (line, "docblock");
+    assert_eq!(
+        found(source, Language::Rust),
+        [docblock(1), docblock(3), docblock(8), docblock(11)]
+    );
+    assert_eq!(
+        found_with(
+            "[rules.docblock]\nenabled = false\n",
+            source,
+            Language::Rust
+        ),
+        []
+    );
+}
+
+#[test]
+fn rust_headers_and_notes() {
+    assert_eq!(
+        found(
+            "#!/usr/bin/env x\n// 全体の説明\n\nfn f() {}\n",
+            Language::Rust
+        ),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "#![allow(unused)]\n// 説明しないこと\n\nfn f() {}\n",
+            Language::Rust
+        ),
+        []
+    );
+    let source = "const A: u64 = 60; // 秒\nconst B: f64 = -1.5; // 注記\nconst C: &str = r\"x\"; // 注記\nconst D: char = 'x'; // 注記\nconst E: &str = \"x\"; // 注記\nconst F: bool = true; // 注記\nfn f() {} // 注記\n";
+    assert_eq!(
+        found(source, Language::Rust),
+        [(6, "trailing-note"), (7, "trailing-note")]
+    );
+}
+
+#[test]
 fn trailing_notes_follow_literals_only() {
     let source = "x = {\n  ids = [\"12345678\"] # x\n  max = \"7776000s\" # 90 days\n  retries = 3 # 回\n  list = [\n    \"12345678\", # bot\n  ]\n  timeout = 1000 # ms\n}\n";
     assert_eq!(found(source, Language::Hcl), [(2, "trailing-note")]);

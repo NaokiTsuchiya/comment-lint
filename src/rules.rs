@@ -33,12 +33,12 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: BLOCK_COMMENT,
         summary: "Block comments (/* */) are not allowed.",
-        detail: "Reports every /* */ comment, except one in braces of its own among JSX children, which is held to the rules for line comments. Docblocks (/** */) in PHP, JavaScript and TypeScript are left to the docblock rule.\n\nOptions: enabled, message.",
+        detail: "Reports every /* */ comment, except one in braces of its own among JSX children, which is held to the rules for line comments. Docblocks (/** */) in PHP, JavaScript and TypeScript, and doc comments in Rust, are left to the docblock rule.\n\nOptions: enabled, message.",
     },
     RuleInfo {
         id: DOCBLOCK,
         summary: "Docblocks may hold allowed tags only, not descriptions.",
-        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list).",
+        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag. In Rust, reports every doc comment (///, //!, /** */ and /*! */): they have no tags.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list).",
     },
     RuleInfo {
         id: FILE_HEADER,
@@ -75,7 +75,7 @@ pub fn check(
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
     for comment in comments {
-        inspect(comment, settings, &mut violations);
+        inspect(comment, language, settings, &mut violations);
     }
     inspect_runs(source, language, comments, settings, &mut violations);
     violations.sort_by_key(|violation| (violation.line, violation.column));
@@ -96,7 +96,12 @@ fn message(custom: &Option<String>, default: impl FnOnce() -> String) -> String 
     custom.clone().unwrap_or_else(default)
 }
 
-fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violation>) {
+fn inspect(
+    comment: &Comment,
+    language: Language,
+    settings: &Settings,
+    violations: &mut Vec<Violation>,
+) {
     if let Some(found) = settings
         .forbidden_pattern
         .as_ref()
@@ -119,7 +124,12 @@ fn inspect(comment: &Comment, settings: &Settings, violations: &mut Vec<Violatio
         Kind::Doc => settings
             .docblock
             .as_ref()
-            .and_then(|rule| docblock(&comment.text, rule))
+            .and_then(|rule| match language {
+                Language::Rust => Some(message(&rule.message, || {
+                    "doc comments are not allowed".to_string()
+                })),
+                _ => docblock(&comment.text, rule),
+            })
             .map(|found| (DOCBLOCK, found)),
         Kind::Line | Kind::Block if comment.trailing => settings
             .trailing_note
@@ -259,18 +269,7 @@ pub struct Run<'a> {
 
 impl Run<'_> {
     pub fn joined(&self) -> Comment {
-        let (first, last) = (self.comments[0], self.comments[self.comments.len() - 1]);
-        let text: Vec<&str> = self
-            .comments
-            .iter()
-            .map(|comment| comment.text.as_str())
-            .collect();
-        Comment {
-            end_line: last.end_line,
-            text: text.join("\n"),
-            span: first.span.start..last.span.end,
-            ..first.clone()
-        }
+        Comment::join(&self.comments)
     }
 }
 
@@ -374,6 +373,7 @@ fn is_preamble(language: Language, index: usize, line: &str) -> bool {
         | Language::JavaScript
         | Language::Python
         | Language::Shell => index == 0 && line.starts_with("#!"),
+        Language::Rust => index == 0 && line.starts_with("#!") && !line.starts_with("#!["),
         Language::Yaml => line.trim() == "---",
         Language::Hcl | Language::Toml | Language::Dockerfile => false,
     }

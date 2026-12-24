@@ -326,6 +326,90 @@ fn python_comments_that_are_not_script_metadata_stay_apart() {
     }
 }
 
+fn doc(line: usize, text: &str) -> (usize, Kind, bool, String) {
+    (line, Kind::Doc, false, text.to_string())
+}
+
+#[test]
+fn rust() {
+    let source = r###"#!/usr/bin/env run-cargo-script
+#![allow(unused)]
+// head
+const A: &str = "// not"; // tail
+const B: &str = r#"
+// not " /* not */
+"#;
+/* block /* nested */ */
+fn f<'a>(x: &'a str) {
+    println!("{}", '/'); // inner
+}
+"###;
+    assert_eq!(
+        found(source, Language::Rust),
+        [
+            line(3, "head"),
+            trailing(4, "tail"),
+            (8, Kind::Block, false, "block /* nested */".to_string()),
+            trailing(10, "inner"),
+        ]
+    );
+}
+
+#[test]
+fn rust_doc_comments() {
+    let source = "//! Crate.\n//!\n//! More.\n/// Item.\n/// ```\n/// // code\n/// ```\nfn f() {}\n\n/// Apart.\n\n/// Below.\n// plain\n/// After.\nfn g() {}\n";
+    assert_eq!(
+        found(source, Language::Rust),
+        [
+            doc(1, "Crate.\n\nMore."),
+            doc(4, "Item.\n```\n// code\n```"),
+            doc(10, "Apart."),
+            doc(12, "Below."),
+            line(13, "plain"),
+            doc(14, "After."),
+        ]
+    );
+    assert_eq!(
+        found(
+            "/*! Crate. */\n/** Item.\n * More.\n */\nfn f() {}\n",
+            Language::Rust
+        ),
+        [doc(1, "Crate."), doc(2, "Item.\nMore.")]
+    );
+    assert_eq!(
+        found(
+            "struct A {\n    /// One.\r\n    /// Two.\r\n    a: u8, /// Next.\n    /// Own.\n    b: u8,\n}\n",
+            Language::Rust
+        ),
+        [
+            doc(2, "One.\nTwo."),
+            (4, Kind::Doc, true, "Next.".to_string()),
+            doc(5, "Own.")
+        ]
+    );
+    let source = "/// One.\n/// Two.\nfn f() {}\n";
+    let comment = &extract(source, Language::Rust).comments[0];
+    assert_eq!((comment.line, comment.end_line, comment.column), (1, 2, 1));
+    assert_eq!(&source[comment.span.clone()], "/// One.\n/// Two.");
+}
+
+#[test]
+fn rust_comments_that_only_look_like_doc_comments() {
+    assert_eq!(
+        found("//// a\n//// b\nfn f() {}\n", Language::Rust),
+        [line(1, "// a"), line(2, "// b")]
+    );
+    let block = |line: usize, text: &str| (line, Kind::Block, false, text.to_string());
+    assert_eq!(
+        found("/**/\n/*** a ***/\n/* ! */\nfn f() {}\n", Language::Rust),
+        [block(1, ""), block(2, "* a **"), block(3, "!")]
+    );
+    assert_eq!(
+        found("/// a\n//! b\n/*! c */\n", Language::JavaScript),
+        [line(1, "/ a"), line(2, "! b"), block(3, "! c")]
+    );
+}
+
 #[test]
 fn dockerfile() {
     let source = r##"# syntax=docker/dockerfile:1

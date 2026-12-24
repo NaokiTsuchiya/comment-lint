@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -37,6 +38,20 @@ impl Comment {
     pub fn is_line_like(&self) -> bool {
         self.kind == Kind::Line || self.jsx_child
     }
+
+    pub fn join<C: Borrow<Self>>(comments: &[C]) -> Self {
+        let (first, last) = (comments[0].borrow(), comments[comments.len() - 1].borrow());
+        let text: Vec<&str> = comments
+            .iter()
+            .map(|comment| comment.borrow().text.as_str())
+            .collect();
+        Self {
+            end_line: last.end_line,
+            text: text.join("\n"),
+            span: first.span.start..last.span.end,
+            ..first.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +60,7 @@ pub struct Extraction {
     pub syntax_error: bool,
 }
 
-const COMMENT_KINDS: [&str; 2] = ["comment", "html_comment"];
+const COMMENT_KINDS: [&str; 4] = ["comment", "html_comment", "line_comment", "block_comment"];
 const STRING_KINDS: [&str; 2] = ["heredoc", "nowdoc"];
 
 static YAML_DATE: LazyLock<Regex> = LazyLock::new(|| {
@@ -88,9 +103,11 @@ pub fn extract(source: &str, language: Language) -> Extraction {
         pending[first..].reverse();
     }
 
-    if language == Language::Python {
-        comments = join_script_metadata(source, comments);
-    }
+    let comments = match language {
+        Language::Python => join_groups(&comments, |rest| script_metadata_lines(source, rest)),
+        Language::Rust => join_groups(&comments, |rest| doc_lines(source, rest)),
+        _ => comments,
+    };
     Extraction {
         comments,
         syntax_error: tree.root_node().has_error(),
@@ -108,29 +125,31 @@ fn is_shebang(source: &str, node: Node, language: Language) -> bool {
         && source.starts_with("#!")
 }
 
-fn join_script_metadata(source: &str, comments: Vec<Comment>) -> Vec<Comment> {
+fn join_groups(comments: &[Comment], group: impl Fn(&[Comment]) -> usize) -> Vec<Comment> {
     let mut joined = Vec::with_capacity(comments.len());
-    let mut rest = comments.as_slice();
-    while let Some((first, after)) = rest.split_first() {
-        let length = script_metadata_lines(source, rest);
-        let Some(last) = length.checked_sub(1).map(|index| &rest[index]) else {
-            joined.push(first.clone());
-            rest = after;
-            continue;
-        };
-        let text: Vec<&str> = rest[..length]
-            .iter()
-            .map(|comment| comment.text.as_str())
-            .collect();
-        joined.push(Comment {
-            end_line: last.end_line,
-            text: text.join("\n"),
-            span: first.span.start..last.span.end,
-            ..first.clone()
-        });
-        rest = &rest[length..];
+    let mut rest = comments;
+    while !rest.is_empty() {
+        let (first, after) = rest.split_at(group(rest).max(1));
+        joined.push(Comment::join(first));
+        rest = after;
     }
     joined
+}
+
+fn doc_lines(source: &str, comments: &[Comment]) -> usize {
+    let marker = |comment: &Comment| {
+        let marker = source[comment.span.clone()].get(..3)?;
+        (comment.kind == Kind::Doc && !comment.trailing && marker.starts_with("//"))
+            .then_some(marker)
+    };
+    let first = marker(&comments[0]);
+    comments
+        .iter()
+        .zip(comments[0].line..)
+        .take_while(|(comment, line)| {
+            comment.line == *line && first.is_some() && marker(comment) == first
+        })
+        .count()
 }
 
 fn script_metadata_lines(source: &str, comments: &[Comment]) -> usize {
@@ -180,7 +199,9 @@ fn comment(source: &str, node: Node, root: Node, language: Language, literals: &
         text,
         after_literal: follows_literal(source, code, line_start, root, language, literals),
         jsx_child: braces.is_some(),
-        span: braces.unwrap_or(node).byte_range(),
+        span: braces.map_or(node.start_byte()..node.start_byte() + raw.len(), |braces| {
+            braces.byte_range()
+        }),
     }
 }
 
@@ -224,15 +245,32 @@ fn has_docblocks(language: Language) -> bool {
     )
 }
 
+fn is_doc_block(body: &str, language: Language) -> bool {
+    if language == Language::Rust {
+        return body.starts_with('!') || body.starts_with('*') && !body.starts_with("**");
+    }
+    body.starts_with('*') && has_docblocks(language)
+}
+
+fn rust_doc_line(raw: &str) -> Option<&str> {
+    raw.strip_prefix("//!").or_else(|| {
+        raw.strip_prefix("///")
+            .filter(|body| !body.starts_with('/'))
+    })
+}
+
 fn classify(raw: &str, language: Language) -> (Kind, String) {
     if let Some(body) = raw.strip_prefix("/*") {
         let body = body.strip_suffix("*/").unwrap_or(body);
-        let kind = if body.starts_with('*') && has_docblocks(language) {
+        let kind = if is_doc_block(body, language) {
             Kind::Doc
         } else {
             Kind::Block
         };
         let lines: Vec<&str> = body
+            .strip_prefix('!')
+            .filter(|_| kind == Kind::Doc)
+            .unwrap_or(body)
             .lines()
             .map(|line| {
                 let line = line.trim();
@@ -240,6 +278,9 @@ fn classify(raw: &str, language: Language) -> (Kind, String) {
             })
             .collect();
         return (kind, lines.join("\n").trim().to_string());
+    }
+    if let Some(body) = rust_doc_line(raw).filter(|_| language == Language::Rust) {
+        return (Kind::Doc, body.trim().to_string());
     }
     let body = if let Some(body) = raw.strip_prefix("<!--") {
         body.strip_suffix("-->").unwrap_or(body)

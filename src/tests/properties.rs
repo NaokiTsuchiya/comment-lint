@@ -42,6 +42,8 @@ fn noise() -> impl Strategy<Value = String> {
         Just("/*"),
         Just("*/"),
         Just("/**"),
+        Just("///"),
+        Just("//!"),
         Just("\""),
         Just("'"),
         Just("`"),
@@ -324,7 +326,7 @@ proptest! {
             let before = comment.code.trim();
             prop_assert_eq!(comment.trailing, !(before.is_empty() || comment.jsx_child && before == "{"));
             prop_assert!(!comment.after_literal || comment.trailing);
-            let doc_capable = matches!(language, Language::Php | Language::TypeScript | Language::Tsx | Language::JavaScript);
+            let doc_capable = matches!(language, Language::Php | Language::TypeScript | Language::Tsx | Language::JavaScript | Language::Rust);
             prop_assert!(comment.kind != Kind::Doc || doc_capable);
         }
     }
@@ -510,6 +512,7 @@ proptest! {
             Language::Php => format!("<?php\n$a = '{body}';\n$b = \"{body}\";\n$c = <<<EOT\n{body}\nx\nEOT;\n"),
             Language::TypeScript | Language::Tsx | Language::JavaScript => format!("const a = '{body}';\nconst b = \"{body}\";\nconst c = `\n{body}\n`;\n"),
             Language::Python => format!("a = '{body}'\nb = f\"{body}\"\nc = \"\"\"\n{body}\n\"\"\"\n"),
+            Language::Rust => format!("const A: &str = \"{body}\";\nconst B: &str = r#\"\n{body}\n\"#;\nconst C: &[u8] = b\"{body}\";\n"),
             Language::Yaml => format!("a: '{body}'\nb: \"{body}\"\nc: |\n  {body}\n"),
             Language::Hcl => format!("a = \"{body}\"\nb = <<EOT\n{body}\nEOT\n"),
             Language::Toml => format!("a = '{body}'\nb = \"{body}\"\nc = \"\"\"\n{body}\n\"\"\"\n"),

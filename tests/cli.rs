@@ -317,7 +317,7 @@ fn files_come_from_git_and_exclude_patterns() {
         .write("gen/a.toml", "# generated\n\nx = 1\n")
         .write("deep/.terraform.lock.hcl", "# generated\n\nx = 1\n")
         .write("notes.md", "<!-- note -->\n")
-        .write("main.rs", "// header\n\nfn main() {}\n")
+        .write("main.go", "// header\n\nfn main() {}\n")
         .write(
             "comment-lint.toml",
             "exclude = ['gen/**', '**/.terraform.lock.hcl']\n",
