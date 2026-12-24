@@ -587,6 +587,27 @@ fn a_forbidden_pattern_is_a_regex_or_a_table_with_known_keys() {
 }
 
 #[test]
+fn docblock_tags_must_be_names_a_tag_can_have() {
+    for tag in ["@param", "", "a b", "*param", "phpstan-**", "é"] {
+        let config = format!("[rules.docblock]\ntags = ['param', '{tag}']\n");
+        let error = Config::parse(&config).unwrap().compile().unwrap_err();
+        let expected = format!("rules.docblock.tags: `{tag}` is not a tag name: ");
+        assert!(error.to_string().starts_with(&expected), "{error}");
+    }
+    let config = "[rules.docblock]\ntags = ['*', 'x-*', 'A_b-1']\n";
+    assert_eq!(
+        found_with(
+            config,
+            "<?php\n/**\n * @anything\n * @x-y\n * @A_b-1\n */\nfunction f() {}\n",
+            Language::Php
+        ),
+        []
+    );
+    let config = "[rules.docblock]\nenabled = false\ntags = ['@param']\n";
+    assert!(Config::parse(config).unwrap().compile().is_ok());
+}
+
+#[test]
 fn config_errors_name_the_field() {
     for (config, field) in [
         ("exclude = ['a/**/[']", "exclude: "),

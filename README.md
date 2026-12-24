@@ -42,6 +42,8 @@ comment-lint explain trailing-note
 
 `check` exits with 0 when clean, 1 on violations and 2 on a usage, config, read or write error. A reader that closes the output early, as in `comment-lint check | head`, does not change the exit code.
 
+`--format github` prints an annotation for each violation, a warning for a file with a syntax error, and an error for a path that cannot be read.
+
 `list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
 
 `--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed.
