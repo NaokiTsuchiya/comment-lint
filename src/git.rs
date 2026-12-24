@@ -118,9 +118,20 @@ pub fn list_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, GitError> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Lines {
+pub enum Lines {
     All,
     Ranges(Vec<(usize, usize)>),
+}
+
+impl Lines {
+    pub fn touch(&self, first: usize, last: usize) -> bool {
+        match self {
+            Self::All => true,
+            Self::Ranges(ranges) => ranges
+                .iter()
+                .any(|&(start, end)| start <= last && first <= end),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -166,14 +177,8 @@ impl Added {
         Ok(Self(files))
     }
 
-    pub fn touches(&self, path: &Path, first: usize, last: usize) -> bool {
-        match self.0.get(path) {
-            None => false,
-            Some(Lines::All) => true,
-            Some(Lines::Ranges(ranges)) => ranges
-                .iter()
-                .any(|&(start, end)| start <= last && first <= end),
-        }
+    pub fn lines(&self, path: &Path) -> Option<&Lines> {
+        self.0.get(path)
     }
 }
 

@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use crate::config::{Config, Settings};
 use crate::extract::{Comment, extract};
-use crate::git::{Added, Location};
+use crate::git::{Added, Lines, Location};
 use crate::language::Language;
 use crate::rules::{RULES, Run, Violation};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -142,7 +142,6 @@ impl ReadError {
 
 struct Input {
     sources: Vec<Source>,
-    added: Option<Added>,
     errors: Vec<ReadError>,
 }
 
@@ -174,11 +173,11 @@ impl Project {
 
 struct Source {
     path: PathBuf,
-    from_root: PathBuf,
     from_base: PathBuf,
     language: Language,
     text: String,
     comments: Vec<Comment>,
+    wanted: Lines,
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -254,6 +253,13 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
             continue;
         };
         let from_root = project.location.path_from_root(&path);
+        let wanted = match &added {
+            None => Lines::All,
+            Some(added) => match added.lines(&from_root) {
+                None => continue,
+                Some(lines) => lines.clone(),
+            },
+        };
         let from_base = git::relative_to(&from_root, &project.base);
         if path.is_symlink() && !is_named(&path, &selection.paths) {
             continue;
@@ -278,24 +284,14 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         }
         sources.push(Source {
             path,
-            from_root,
             from_base,
             language,
             text,
             comments: extraction.comments,
+            wanted,
         });
     }
-    Ok(Input {
-        sources,
-        added,
-        errors,
-    })
-}
-
-fn touched(added: &Option<Added>, path: &Path, first: usize, last: usize) -> bool {
-    added
-        .as_ref()
-        .is_none_or(|added| added.touches(path, first, last))
+    Ok(Input { sources, errors })
 }
 
 fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
@@ -308,14 +304,7 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
         found.extend(
             violations
                 .into_iter()
-                .filter(|violation| {
-                    touched(
-                        &input.added,
-                        &source.from_root,
-                        violation.line,
-                        violation.end_line,
-                    )
-                })
+                .filter(|violation| source.wanted.touch(violation.line, violation.end_line))
                 .map(|item| Located {
                     path: source.path.display().to_string(),
                     item,
@@ -412,14 +401,7 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
         found.extend(
             comments
                 .into_iter()
-                .filter(|comment| {
-                    touched(
-                        &input.added,
-                        &source.from_root,
-                        comment.line,
-                        comment.end_line,
-                    )
-                })
+                .filter(|comment| source.wanted.touch(comment.line, comment.end_line))
                 .map(|item| Located {
                     path: source.path.display().to_string(),
                     item,

@@ -477,6 +477,36 @@ fn changed_since_keeps_comments_on_added_lines() {
 }
 
 #[test]
+fn changed_since_reads_only_the_files_with_added_lines() {
+    let repo = Repo::new();
+    repo.write("broken.toml", "x = = 1\n")
+        .write("edited.toml", "x = 1\n")
+        .write("shrunk.toml", "x = 1\ny = = 2\n")
+        .commit();
+    repo.write("edited.toml", "x = 1\ny = = 2 # added\n")
+        .write("shrunk.toml", "x = 1\n")
+        .write("new.toml", "z = = 3\n");
+    for command in ["check", "list"] {
+        let run = repo.run(&[command, "--changed-since", "HEAD", "--format", "json"]);
+        let report: Value = serde_json::from_str(&run.stdout).unwrap();
+        let unread: Vec<&str> = report["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| error["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(unread, ["edited.toml", "new.toml"], "{command}");
+        assert_eq!(
+            run.stderr,
+            "comment-lint: edited.toml: syntax error, comments may be incomplete\ncomment-lint: new.toml: syntax error, comments may be incomplete\n"
+        );
+    }
+    let run = repo.run(&["check", "--format", "json"]);
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(report["errors"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn changed_since_ignores_the_diff_settings_of_the_user() {
     let repo = Repo::new();
     let lines = |changed: &[usize]| -> String {
