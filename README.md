@@ -184,6 +184,7 @@ gh actions-lock --no-narrow
 
 - `src/tests/properties.rs` holds property tests with a fixed seed.
 - A pull request fails on a mutant in the lines it changes that no test catches. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
+- `tests/corpus` holds one sample file per language, and `tests/snapshots` what `check` and `list` report for each. When a change is meant to alter them, run `INSTA_UPDATE=always cargo test --test cli corpus` and read the diff of the snapshots.
 - The `Random seed` workflow runs the property tests every day with a new seed. When it fails, it opens an issue with the command that repeats the run.
 - `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.
 - Dependabot updates actions together with `.github/workflows/actions.lock`. After a manual change to a `uses:` line, run `gh actions-lock --no-narrow`.

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# The workflow below builds the project.
+
+name: build # shown in the UI
+on:
+  push:
+    branches: [main] # default branch
+permissions:
+  contents: read # checkout
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # minutes
+    steps:
+      # renovate: datasource=github-tags depName=actions/checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
+      # do not run the tests in parallel:
+      # the fixtures share a port
+      - run: |
+          # inside a block scalar
+          make test # still inside
+      - run: echo "# not a comment" # but this is
+        env:
+          DATE: 2026-01-02 # cutoff
+          TOKEN: ${{ secrets.TOKEN }} # zizmor: ignore[secrets-outside-env]

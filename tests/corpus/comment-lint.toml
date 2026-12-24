@@ -1,0 +1,16 @@
+[rules.required-pattern]
+pattern = '\b(must|never|do not)\b'
+
+[rules.forbidden-pattern]
+patterns = [
+  '\bpreviously\b',
+  { pattern = '\bTODO\b', except = ['TODO\(#\d+\):'], message = "link the TODO to an issue" },
+]
+
+[[rules.trailing-note.allow]]
+code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'
+text = '^v?\d+(\.\d+)*$'
+
+[[overrides]]
+files = ["generated.ts"]
+disable = ["block-comment", "docblock"]
