@@ -1,0 +1,31 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  6-10:1 docblock: docblocks may hold tags only, not descriptions
+  15-15:26 trailing-note: keep a note on a value to a few words (60 characters at most)
+  17-17:33 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  18-18:41 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  25-28:3 block-comment: block comments are not allowed
+  29-29:27 block-comment: block comments are not allowed
+  36-36:1 forbidden-pattern: link the TODO to an issue
+  38-38:20 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+list --all (* is left out without --all)
+* 1-1:1 line: "eslint-disable-next-line no-console"
+  4-4:32 line after "import { read } from \"./read\"; ": "side effects"
+  6-10:1 doc: "Reads the config.\n@param path where the file is\n@returns the parsed config"
+  12-12:3 line: "do not cache the result: the file changes between runs"
+  14-14:22 line after "  const retries = 3; ": "times"
+  15-15:26 line after "  const timeout = 1_000; ": "ms, and this note runs on for much longer than sixty characters"
+  16-16:46 line after "  const url = `https://example.com/${path}`; ": "base"
+  17-17:33 line after "  const tagged = sql`select 1`; ": "query"
+  18-18:41 line after "  const pattern = /\\/\\/ not a comment/; ": "regex"
+* 19-19:3 block: "istanbul ignore next"
+  21-21:5 line: "the reason for the directive below must stay short"
+* 22-22:5 line: "@ts-expect-error the type is narrowed above"
+  25-28:3 block: "A block comment\nover several lines."
+  29-29:27 block after "  return JSON.parse(text) ": "inline"
+  32-32:1 doc: "@type {import(\"./types\").Config}"
+  35-36:1 line: "TODO(#12): do not remove before the migration\nTODO drop this"
+  38-38:20 line after "  retries: number; ": "count"

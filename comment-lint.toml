@@ -1,3 +1,5 @@
+exclude = ["tests/corpus/**"]
+
 [[rules.trailing-note.allow]]
 code = '^\s*(actions|attestations|contents|id-token|issues|pull-requests):\s*(read|write|none)\s*$'
 

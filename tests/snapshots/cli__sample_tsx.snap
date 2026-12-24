@@ -1,0 +1,15 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  9-11:8 max-lines: comments are limited to 2 lines
+  14-14:30 block-comment: block comments are not allowed
+  18-18:9 required-pattern: comment does not match the required pattern `\b(must|never|do not)\b`
+list --all (* is left out without --all)
+* 1-1:1 block: "@jsxImportSource preact"
+  7-7:8 block: "The list must stay ordered."
+  9-11:8 block: "one\ntwo\nthree"
+  13-13:9 line: "keys must be stable"
+  14-14:30 block after "        <li key={item}>{item ": "label"
+  18-18:9 line: "a line comment in braces"

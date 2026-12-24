@@ -1,0 +1,25 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  2-2:1 file-header: a comment at the top of a file, detached from code, is not allowed
+  4-4:13 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  7-7:22 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  9-9:18 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  17-17:70 trailing-note: the comment on this line does not match the allowed form
+  23-23:37 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+list --all (* is left out without --all)
+* 1-1:1 line: "yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json"
+  2-2:1 line: "The workflow below builds the project."
+  4-4:13 line after "name: build ": "shown in the UI"
+  7-7:22 line after "    branches: [main] ": "default branch"
+  9-9:18 line after "  contents: read ": "checkout"
+  13-13:25 line after "    timeout-minutes: 10 ": "minutes"
+* 15-15:7 line: "renovate: datasource=github-tags depName=actions/checkout"
+* 16-16:73 line after "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 ": "v7.0.1"
+  17-17:70 line after "      - uses: actions/cache@3d3c42e5aac5ba805825da76410c181273ba90b1 ": "pinned"
+  18-19:7 line: "do not run the tests in parallel:\nthe fixtures share a port"
+  23-23:37 line after "      - run: echo \"# not a comment\" ": "but this is"
+  25-25:28 line after "          DATE: 2026-01-02 ": "cutoff"
+* 26-26:39 line after "          TOKEN: ${{ secrets.TOKEN }} ": "zizmor: ignore[secrets-outside-env]"

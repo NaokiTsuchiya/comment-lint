@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
@@ -959,4 +959,72 @@ fn a_missing_path_exits_with_two_when_stderr_cannot_be_written() {
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(2));
+}
+
+fn number(item: &Value, key: &str) -> u64 {
+    item[key].as_u64().unwrap()
+}
+
+fn position(item: &Value) -> String {
+    let (line, end_line) = (number(item, "line"), number(item, "end_line"));
+    format!("{line}-{end_line}:{}", number(item, "column"))
+}
+
+#[test]
+fn corpus_output_matches_the_snapshots() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let repo = Repo::new();
+    let mut names: Vec<String> = Vec::new();
+    for entry in fs::read_dir(corpus).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        repo.write(&name, fs::read(entry.path()).unwrap());
+        names.push(name);
+    }
+    names.sort();
+    let report = |args: &[&str]| -> Value {
+        let run = repo.run(args);
+        let report: Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(report["errors"], serde_json::json!([]), "{args:?}");
+        report
+    };
+    for name in names.iter().filter(|name| *name != "comment-lint.toml") {
+        let check = report(&["check", "--format", "json", name]);
+        let all = report(&["list", "--all", "--format", "json", name]);
+        let judged = report(&["list", "--format", "json", name]);
+        let judged: Vec<String> = judged["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(position)
+            .collect();
+
+        let mut lines = vec!["check".to_string()];
+        for violation in check["violations"].as_array().unwrap() {
+            lines.push(format!(
+                "  {} {}: {}",
+                position(violation),
+                violation["rule"].as_str().unwrap(),
+                violation["message"].as_str().unwrap()
+            ));
+        }
+        lines.push("list --all (* is left out without --all)".to_string());
+        for comment in all["comments"].as_array().unwrap() {
+            let mark = match judged.contains(&position(comment)) {
+                true => ' ',
+                false => '*',
+            };
+            let place = match comment["trailing"].as_bool().unwrap() {
+                true => format!(" after {}", comment["code"]),
+                false => String::new(),
+            };
+            lines.push(format!(
+                "{mark} {} {}{place}: {}",
+                position(comment),
+                comment["kind"].as_str().unwrap(),
+                comment["text"]
+            ));
+        }
+        insta::assert_snapshot!(name.replace('.', "_"), lines.join("\n"));
+    }
 }
