@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* list runs of line comments as one, add per-pattern messages ([#23](https://github.com/NaokiTsuchiya/comment-lint/issues/23))
+
+### Features
+
+* list runs of line comments as one, add per-pattern messages ([#23](https://github.com/NaokiTsuchiya/comment-lint/issues/23)) ([d4a3cca](https://github.com/NaokiTsuchiya/comment-lint/commit/d4a3cca51df11c7fb35dfdab52ac850547cc362a))
+* read shell scripts and Dockerfiles ([#28](https://github.com/NaokiTsuchiya/comment-lint/issues/28)) ([054e7ea](https://github.com/NaokiTsuchiya/comment-lint/commit/054e7ead441a949fde0bf2b129a676e7c91ffb8b))
+* switch rules off by path and accept oxlint, Mago and zizmor comments ([#22](https://github.com/NaokiTsuchiya/comment-lint/issues/22)) ([a03abc9](https://github.com/NaokiTsuchiya/comment-lint/commit/a03abc9eedbc5bda9ed01892a304a414eb441d45))
+
+
+### Bug Fixes
+
+* allow notes after templates and YAML dates, skip symbolic links ([#21](https://github.com/NaokiTsuchiya/comment-lint/issues/21)) ([7c10bf2](https://github.com/NaokiTsuchiya/comment-lint/commit/7c10bf2b3fd05ebad6a2d48c3a1e65174e3e65a2))
+* reject docblock tags that cannot match, annotate syntax errors ([#24](https://github.com/NaokiTsuchiya/comment-lint/issues/24)) ([778bc52](https://github.com/NaokiTsuchiya/comment-lint/commit/778bc52bba23ecf01e2a00bc9648a4f9fc7640f8))
+* stop reporting comments that tools or JSX require ([#18](https://github.com/NaokiTsuchiya/comment-lint/issues/18)) ([4352b1b](https://github.com/NaokiTsuchiya/comment-lint/commit/4352b1b6c0b66909a2b4cc7183d17eb9c70b40ef))
+
+
+### Performance Improvements
+
+* read only changed files with --changed-since, strip the binary ([#27](https://github.com/NaokiTsuchiya/comment-lint/issues/27)) ([9b85c1e](https://github.com/NaokiTsuchiya/comment-lint/commit/9b85c1ef9e9b04dd884550ad66f2899927d7bb97))
+
 ## 0.1.0 (2026-12-22)
 
 
