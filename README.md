@@ -46,7 +46,7 @@ comment-lint explain trailing-note
 
 `list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
 
-`--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed.
+`--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed. Files without such lines are not read, so a syntax error in them is not reported.
 
 Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. A symbolic link to a file is read only when it is named itself. To leave files out, set `exclude` in the configuration.
 
