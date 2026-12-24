@@ -1,7 +1,9 @@
+use std::path::Path;
+
 use crate::config::{Config, Settings};
 use crate::extract::extract;
 use crate::language::Language;
-use crate::rules::check;
+use crate::rules::{RULES, check};
 
 const STRICT: &str = r#"
 [rules.required-pattern]
@@ -529,6 +531,10 @@ fn config_errors_name_the_field() {
         ("exclude = ['a/**/[']", "exclude: "),
         ("[directives]\nextra = ['(']", "directives.extra: "),
         (
+            "[[overrides]]\nfiles = ['a/**/[']\ndisable = []",
+            "overrides.files: ",
+        ),
+        (
             "[[rules.trailing-note.allow]]\ncode = '('",
             "rules.trailing-note.allow.code: ",
         ),
@@ -558,4 +564,93 @@ fn config_errors_are_reported() {
             .compile()
             .is_err()
     );
+}
+
+const EVERY_RULE: &str =
+    "[rules.required-pattern]\npattern = 'must'\n[rules.forbidden-pattern]\npatterns = ['never']\n";
+
+fn found_at(config: &str, path: &str, source: &str) -> Vec<(usize, &'static str)> {
+    let extraction = extract(source, Language::TypeScript);
+    let settings = settings(config);
+    let settings = settings.for_path(Path::new(path));
+    check(
+        source,
+        Language::TypeScript,
+        &extraction.comments,
+        &settings,
+    )
+    .into_iter()
+    .map(|violation| (violation.line, violation.rule))
+    .collect()
+}
+
+#[test]
+fn an_override_switches_one_rule_off_for_matching_paths() {
+    let cases = [
+        ("block-comment", "a();\n/* must */\nb();\n", 2),
+        ("docblock", "/** must */\nfunction f() {}\n", 1),
+        ("file-header", "// must\n\na();\n", 1),
+        ("max-lines", "a();\n// must\n// 2\n// 3\nb();\n", 2),
+        ("required-pattern", "a();\n// note\nb();\n", 2),
+        ("forbidden-pattern", "a();\n// must never\nb();\n", 2),
+        ("trailing-note", "a(); // must\n", 1),
+    ];
+    assert_eq!(
+        cases.map(|(rule, ..)| rule),
+        RULES.each_ref().map(|rule| rule.id)
+    );
+    for (rule, source, line) in cases {
+        let config =
+            format!("{EVERY_RULE}[[overrides]]\nfiles = ['gen/**']\ndisable = ['{rule}']\n");
+        assert_eq!(found_at(&config, "src/a.ts", source), [(line, rule)]);
+        assert_eq!(found_at(&config, "gen/a.ts", source), [], "{rule}");
+        for (other, source, line) in cases.iter().filter(|(other, ..)| *other != rule) {
+            assert_eq!(
+                found_at(&config, "gen/a.ts", source),
+                [(*line, *other)],
+                "{rule}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_rule_switched_off_leaves_the_comment_to_the_other_rules() {
+    let config = "[[overrides]]\nfiles = ['gen/**']\ndisable = ['file-header']\n";
+    let source = "// 1\n// 2\n// 3\n\na();\n";
+    assert_eq!(found_at(config, "src/a.ts", source), [(1, "file-header")]);
+    assert_eq!(found_at(config, "gen/a.ts", source), [(1, "max-lines")]);
+}
+
+#[test]
+fn overrides_that_match_a_path_add_up() {
+    let config = "[[overrides]]\nfiles = ['gen/**', '**/*.gen.ts']\ndisable = ['block-comment', 'max-lines']\n[[overrides]]\nfiles = ['**/a.ts']\ndisable = ['trailing-note']\n";
+    let source = "a(); // note\n/* b */\n// 1\n// 2\n// 3\nb();\n";
+    let all = [(1, "trailing-note"), (2, "block-comment"), (3, "max-lines")];
+    assert_eq!(found_at(config, "src/b.ts", source), all);
+    assert_eq!(found_at(config, "gen/b.ts", source), all[..1]);
+    assert_eq!(found_at(config, "src/b.gen.ts", source), all[..1]);
+    assert_eq!(found_at(config, "src/a.ts", source), all[1..]);
+    assert_eq!(found_at(config, "gen/a.ts", source), []);
+    let config = "[[overrides]]\nfiles = []\ndisable = ['block-comment']\n[[overrides]]\nfiles = ['**']\ndisable = []\n";
+    assert_eq!(found_at(config, "gen/a.ts", source), all);
+}
+
+#[test]
+fn an_override_needs_files_and_known_rules() {
+    for (config, expected) in [
+        ("[[overrides]]\nfiles = ['a']\n", "missing field `disable`"),
+        ("[[overrides]]\ndisable = []\n", "missing field `files`"),
+        (
+            "[[overrides]]\nfiles = ['a']\ndisable = ['docblocks']\n",
+            "unknown variant `docblocks`, expected one of `block-comment`",
+        ),
+        (
+            "[[overrides]]\nfiles = ['a']\ndisable = []\nenabled = true\n",
+            "unknown field `enabled`",
+        ),
+    ] {
+        let error = Config::parse(config).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
 }

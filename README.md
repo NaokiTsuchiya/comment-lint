@@ -93,7 +93,14 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `@phpstan-ignore`, `tflint-ignore:`, `trivy:ignore`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+
+A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
+
+```toml
+[directives]
+extra = ['^globals? ', '^SPDX-License-Identifier:']
+```
 
 ### Comments in JSX
 
@@ -112,7 +119,7 @@ Among the children of an element, `{/* */}` is the way to write a comment. It is
 
 The nearest `comment-lint.toml` or `.comment-lint.toml`, searched from the current directory up to the root of the git repository, or `--config FILE`. Only one file is read: files are not merged, and a file below the current directory is not used.
 
-`exclude` globs are relative to the directory of the config file that was found. With `--config FILE` they are relative to the root of the repository, wherever `FILE` is.
+`exclude` and `overrides.files` globs are relative to the directory of the config file that was found. With `--config FILE` they are relative to the root of the repository, wherever `FILE` is.
 
 Unknown keys are errors. Patterns use the [regex](https://docs.rs/regex) syntax (no look-around).
 
@@ -147,9 +154,15 @@ tags = ["param", "return", "var", "throws", "template", "phpstan-*", "psalm-*"]
 
 [rules.block-comment]
 enabled = false
+
+[[overrides]]
+files = ["packages/*/src/**", "**/*.d.ts"]
+disable = ["docblock"]
 ```
 
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
+
+`[[overrides]]` switches the rules in `disable` off for the files that match one of `files`. The other rules still apply to those files, so a header that `file-header` no longer reports is still held to `max-lines`. A file that matches several entries has the rules of all of them switched off. `list` follows the same entries: where `trailing-note` is off, it keeps the notes that `allow` would leave out.
 
 ## Development
 
