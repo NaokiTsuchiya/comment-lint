@@ -856,6 +856,35 @@ fn syntax_errors_are_warned_about() {
 }
 
 #[test]
+fn github_annotations_hold_the_paths_that_were_not_read_in_full() {
+    let repo = Repo::new();
+    repo.write("a,b.toml", "x = = 1 # note\n");
+    let run = repo.run(&["check", "--format", "github"]);
+    assert_eq!(run.code, 0);
+    assert_eq!(
+        run.stdout,
+        "::warning file=a%2Cb.toml,title=comment-lint::syntax error, comments may be incomplete\n"
+    );
+
+    repo.write("c.toml", "# header\n\nx = 1\n");
+    let run = repo.run(&["check", "--format", "github", "c.toml", "missing.toml"]);
+    assert_eq!(run.code, 2);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
+    assert!(
+        lines[0].starts_with("::error file=c.toml,line=1,col=1,title=comment-lint/file-header::"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        lines[1].starts_with("::error file=missing.toml,title=comment-lint::"),
+        "{}",
+        run.stdout
+    );
+    assert!(lines[1].len() > "::error file=missing.toml,title=comment-lint::".len());
+}
+
+#[test]
 fn json_holds_syntax_errors_without_changing_the_exit_code() {
     let repo = Repo::new();
     repo.write("a.php", "<?php\nfunction ( {\n");

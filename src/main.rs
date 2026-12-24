@@ -351,6 +351,17 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
                     escape_data(&item.message)
                 )
             })
+            .chain(input.errors.iter().map(|error| {
+                format!(
+                    "::{} file={},title=comment-lint::{}\n",
+                    match error.kind {
+                        ErrorKind::Syntax => "warning",
+                        ErrorKind::Read => "error",
+                    },
+                    escape_property(&error.path),
+                    escape_data(&error.message)
+                )
+            }))
             .collect(),
     };
     emit(&output)?;

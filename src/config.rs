@@ -424,10 +424,10 @@ impl Config {
             block_comment: rules.block_comment.enabled.then_some(Toggle {
                 message: rules.block_comment.message,
             }),
-            docblock: rules
-                .docblock
-                .enabled
-                .then(|| docblock(rules.docblock.message, &rules.docblock.tags)),
+            docblock: match rules.docblock.enabled {
+                false => None,
+                true => Some(docblock(rules.docblock.message, &rules.docblock.tags)?),
+            },
             file_header: rules.file_header.enabled.then_some(Toggle {
                 message: rules.file_header.message,
             }),
@@ -492,17 +492,29 @@ fn globs(patterns: &[String]) -> Result<GlobSet, globset::Error> {
     set.build()
 }
 
-fn docblock(message: Option<String>, tags: &[String]) -> Docblock {
-    let (prefixes, exact): (Vec<&String>, Vec<&String>) =
-        tags.iter().partition(|tag| tag.ends_with('*'));
-    Docblock {
-        message,
-        exact: exact.into_iter().cloned().collect(),
-        prefixes: prefixes
-            .into_iter()
-            .map(|tag| tag.trim_end_matches('*').to_string())
-            .collect(),
+fn docblock(message: Option<String>, tags: &[String]) -> Result<Docblock, ConfigError> {
+    let is_name = |name: &str| {
+        name.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+    let mut exact = Vec::new();
+    let mut prefixes = Vec::new();
+    for tag in tags {
+        match tag.strip_suffix('*') {
+            Some(prefix) if is_name(prefix) => prefixes.push(prefix.to_string()),
+            None if is_name(tag) && !tag.is_empty() => exact.push(tag.clone()),
+            _ => {
+                return Err(ConfigError(format!(
+                    "rules.docblock.tags: `{tag}` is not a tag name: use letters, digits, - and _ without the @, and * only at the end"
+                )));
+            }
+        }
     }
+    Ok(Docblock {
+        message,
+        exact,
+        prefixes,
+    })
 }
 
 fn forbidden_pattern(config: ForbiddenPatternConfig) -> Result<ForbiddenPattern, ConfigError> {

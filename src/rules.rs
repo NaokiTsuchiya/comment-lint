@@ -38,7 +38,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: DOCBLOCK,
         summary: "Docblocks may hold allowed tags only, not descriptions.",
-        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag.\n\nOptions: enabled, message, tags (a trailing * matches any suffix; replaces the default list).",
+        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list).",
     },
     RuleInfo {
         id: FILE_HEADER,
