@@ -5,6 +5,7 @@ use regex::Regex;
 use serde::Serialize;
 use tree_sitter::{Node, Parser};
 
+use crate::dockerfile;
 use crate::language::Language;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -53,9 +54,12 @@ static YAML_DATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn extract(source: &str, language: Language) -> Extraction {
+    let Some(grammar) = language.grammar() else {
+        return dockerfile::extract(source);
+    };
     let mut parser = Parser::new();
     parser
-        .set_language(&language.grammar())
+        .set_language(&grammar.language)
         .expect("bundled grammar matches the linked tree-sitter ABI");
     let tree = parser
         .parse(source, None)
@@ -65,8 +69,14 @@ pub fn extract(source: &str, language: Language) -> Extraction {
     let mut pending = vec![tree.root_node()];
     while let Some(node) = pending.pop() {
         if COMMENT_KINDS.contains(&node.kind()) {
-            if !is_string_content(node) {
-                comments.push(comment(source, node, tree.root_node(), language));
+            if !is_string_content(node) && !is_shebang(source, node, language) {
+                comments.push(comment(
+                    source,
+                    node,
+                    tree.root_node(),
+                    language,
+                    grammar.literals,
+                ));
             }
             continue;
         }
@@ -86,6 +96,10 @@ fn is_string_content(node: Node) -> bool {
         .is_some_and(|parent| STRING_KINDS.contains(&parent.kind()))
 }
 
+fn is_shebang(source: &str, node: Node, language: Language) -> bool {
+    language == Language::Shell && node.start_byte() == 0 && source.starts_with("#!")
+}
+
 fn jsx_braces(node: Node) -> Option<Node> {
     let braces = node
         .parent()
@@ -97,7 +111,7 @@ fn jsx_braces(node: Node) -> Option<Node> {
     (is_child && only_comments).then_some(braces)
 }
 
-fn comment(source: &str, node: Node, root: Node, language: Language) -> Comment {
+fn comment(source: &str, node: Node, root: Node, language: Language, literals: &[&str]) -> Comment {
     let raw = source[node.byte_range()].trim_end();
     let start = node.start_position();
     let line_start = node.start_byte() - start.column;
@@ -113,7 +127,7 @@ fn comment(source: &str, node: Node, root: Node, language: Language) -> Comment 
         trailing: !(before.is_empty() || braces.is_some() && before == "{"),
         code: code.to_string(),
         text,
-        after_literal: follows_literal(source, code, line_start, root, language),
+        after_literal: follows_literal(source, code, line_start, root, language, literals),
         jsx_child: braces.is_some(),
         span: braces.unwrap_or(node).byte_range(),
     }
@@ -125,6 +139,7 @@ fn follows_literal(
     line_start: usize,
     root: Node,
     language: Language,
+    literals: &[&str],
 ) -> bool {
     let value = code.trim_end().trim_end_matches([',', ';']).trim_end();
     let Some(last) = value.chars().next_back() else {
@@ -133,7 +148,7 @@ fn follows_literal(
     let end = line_start + value.len();
     let mut node = root.descendant_for_byte_range(end - last.len_utf8(), end);
     while let Some(current) = node.filter(|current| current.end_byte() == end) {
-        if current.is_named() && literal_kinds(language).contains(&current.kind()) {
+        if current.is_named() && literals.contains(&current.kind()) {
             return !is_tagged(current);
         }
         if language == Language::Yaml && YAML_DATE.is_match(&source[current.byte_range()]) {
@@ -149,34 +164,6 @@ fn is_tagged(literal: Node) -> bool {
         && literal
             .parent()
             .is_some_and(|parent| parent.kind() == "call_expression")
-}
-
-fn literal_kinds(language: Language) -> &'static [&'static str] {
-    match language {
-        Language::Php => &["string", "encapsed_string", "integer", "float"],
-        Language::TypeScript | Language::Tsx | Language::JavaScript => &[
-            "string",
-            "template_string",
-            "template_literal_type",
-            "number",
-        ],
-        Language::Yaml => &[
-            "double_quote_scalar",
-            "single_quote_scalar",
-            "integer_scalar",
-            "float_scalar",
-        ],
-        Language::Hcl => &["numeric_lit", "string_lit", "quoted_template"],
-        Language::Toml => &[
-            "string",
-            "integer",
-            "float",
-            "local_date",
-            "local_date_time",
-            "local_time",
-            "offset_date_time",
-        ],
-    }
 }
 
 fn has_docblocks(language: Language) -> bool {

@@ -1,0 +1,28 @@
+---
+source: tests/cli.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  2-2:1 file-header: a comment at the top of a file, detached from code, is not allowed
+  5-5:19 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  9-9:11 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  10-10:17 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  15-15:32 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  24-26:1 max-lines: comments are limited to 2 lines
+  28-28:12 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  30-30:3 forbidden-pattern: link the TODO to an issue
+list --all (* is left out without --all)
+  2-2:1 line: "A header for the script."
+* 4-4:1 line: "shellcheck disable=SC2034"
+  5-5:19 line after "set -euo pipefail ": "strict mode"
+  7-7:11 line after "PORT=8080 ": "must stay below 10000"
+  8-8:15 line after "NAME=\"sample\" ": "name"
+  9-9:11 line after "MODE=fast ": "unquoted"
+  10-10:17 line after "RETRIES=(1 2 3) ": "array"
+  11-11:9 line after "sleep 5 ": "seconds"
+  13-14:1 line: "never run as root:\nthe files end up unreadable"
+  15-15:32 line after "if [[ \"$(id -u)\" == 0 ]]; then ": "check"
+  22-22:41 line after "echo \"# not a comment\" \"${NAME#s}\" \"$#\" ": "but this is"
+  24-26:1 line: "one\ntwo\nthree"
+  28-28:12 line after "  fast) ;; ": "quick"
+  29-30:3 line: "TODO(#3): do not drop\nTODO raise"

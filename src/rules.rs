@@ -369,11 +369,11 @@ fn without_comments(source: &str, comments: &[Comment]) -> String {
 fn is_preamble(language: Language, index: usize, line: &str) -> bool {
     match language {
         Language::Php => line.trim() == "<?php",
-        Language::TypeScript | Language::Tsx | Language::JavaScript => {
+        Language::TypeScript | Language::Tsx | Language::JavaScript | Language::Shell => {
             index == 0 && line.starts_with("#!")
         }
         Language::Yaml => line.trim() == "---",
-        Language::Hcl | Language::Toml => false,
+        Language::Hcl | Language::Toml | Language::Dockerfile => false,
     }
 }
 

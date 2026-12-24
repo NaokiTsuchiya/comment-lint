@@ -130,6 +130,24 @@ fn preamble_lines_do_not_hide_a_file_header() {
         [(2, "file-header")]
     );
     assert_eq!(
+        found("#!/bin/sh\n# 全体の説明\n\nmain\n", Language::Shell),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "# syntax=docker/dockerfile:1\n# 全体の説明\n\nFROM a\n",
+            Language::Dockerfile
+        ),
+        [(2, "file-header")]
+    );
+    assert_eq!(
+        found(
+            "# syntax=docker/dockerfile:1\n# escape=`\n# check=skip=all\n\nFROM a\n# hadolint ignore=DL3018\nRUN b\n",
+            Language::Dockerfile
+        ),
+        []
+    );
+    assert_eq!(
         found(
             "<?php\n\ndeclare(strict_types=1);\n// x しないこと。\nf();\n",
             Language::Php
@@ -186,6 +204,15 @@ fn trailing_notes_follow_literals_only() {
             Language::Php
         ),
         [(5, "trailing-note")]
+    );
+    let source = "PORT=8080 # 番\nA=\"x\" # 注記\nB='x' # 注記\nC=$'x' # 注記\nsleep 5 # 秒\nD=x # 注記\nE=(1 2) # 注記\nrun; # 注記\n";
+    assert_eq!(
+        found(source, Language::Shell),
+        [
+            (6, "trailing-note"),
+            (7, "trailing-note"),
+            (8, "trailing-note")
+        ]
     );
 }
 

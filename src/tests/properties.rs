@@ -322,7 +322,7 @@ proptest! {
             let before = comment.code.trim();
             prop_assert_eq!(comment.trailing, !(before.is_empty() || comment.jsx_child && before == "{"));
             prop_assert!(!comment.after_literal || comment.trailing);
-            let doc_capable = !matches!(language, Language::Yaml | Language::Hcl | Language::Toml);
+            let doc_capable = matches!(language, Language::Php | Language::TypeScript | Language::Tsx | Language::JavaScript);
             prop_assert!(comment.kind != Kind::Doc || doc_capable);
         }
     }
@@ -510,6 +510,8 @@ proptest! {
             Language::Yaml => format!("a: '{body}'\nb: \"{body}\"\nc: |\n  {body}\n"),
             Language::Hcl => format!("a = \"{body}\"\nb = <<EOT\n{body}\nEOT\n"),
             Language::Toml => format!("a = '{body}'\nb = \"{body}\"\nc = \"\"\"\n{body}\n\"\"\"\n"),
+            Language::Shell => format!("a='{body}'\nb=\"{body}\"\ncat <<EOT\n{body}\nEOT\necho \"${{b#x}}\" \"$#\"\n"),
+            Language::Dockerfile => format!("FROM a\nENV A=\"{body}\"\nLABEL b='{body}'\nRUN echo \"{body}\" '{body}'\nRUN <<EOT\n{body}\nEOT\n"),
         };
         let extraction = extract(&source, language);
         prop_assert!(!extraction.syntax_error, "{}", source);

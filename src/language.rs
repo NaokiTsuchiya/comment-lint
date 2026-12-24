@@ -9,11 +9,26 @@ pub enum Language {
     Yaml,
     Hcl,
     Toml,
+    Shell,
+    Dockerfile,
+}
+
+const DOCKERFILE_NAMES: [&str; 2] = ["Dockerfile", "Containerfile"];
+const SCRIPT_LITERALS: [&str; 4] = [
+    "string",
+    "template_string",
+    "template_literal_type",
+    "number",
+];
+
+pub(crate) struct Grammar {
+    pub(crate) language: tree_sitter::Language,
+    pub(crate) literals: &'static [&'static str],
 }
 
 impl Language {
     #[cfg(test)]
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Php,
         Self::TypeScript,
         Self::Tsx,
@@ -21,31 +36,84 @@ impl Language {
         Self::Yaml,
         Self::Hcl,
         Self::Toml,
+        Self::Shell,
+        Self::Dockerfile,
     ];
 
     pub fn from_path(path: &Path) -> Option<Self> {
-        Some(match path.extension()?.to_str()? {
-            "php" => Self::Php,
-            "ts" | "mts" | "cts" => Self::TypeScript,
-            "tsx" => Self::Tsx,
-            "js" | "mjs" | "cjs" | "jsx" => Self::JavaScript,
-            "yml" | "yaml" => Self::Yaml,
-            "tf" | "hcl" | "tfvars" => Self::Hcl,
-            "toml" => Self::Toml,
+        let name = path.file_name()?.to_str()?;
+        let extension = path.extension().and_then(|extension| extension.to_str());
+        Some(match extension {
+            Some("php") => Self::Php,
+            Some("ts" | "mts" | "cts") => Self::TypeScript,
+            Some("tsx") => Self::Tsx,
+            Some("js" | "mjs" | "cjs" | "jsx") => Self::JavaScript,
+            Some("yml" | "yaml") => Self::Yaml,
+            Some("tf" | "hcl" | "tfvars") => Self::Hcl,
+            Some("toml") => Self::Toml,
+            Some("sh" | "bash") => Self::Shell,
+            Some("dockerfile" | "Dockerfile" | "containerfile" | "Containerfile") => {
+                Self::Dockerfile
+            }
+            Some("dockerignore" | "containerignore") => return None,
+            _ if DOCKERFILE_NAMES.iter().any(|base| {
+                name.strip_prefix(base)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            }) =>
+            {
+                Self::Dockerfile
+            }
             _ => return None,
         })
     }
 
-    pub(crate) fn grammar(self) -> tree_sitter::Language {
-        match self {
-            Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
-            Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-            Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
-            Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
-            Self::Yaml => tree_sitter_yaml::LANGUAGE.into(),
-            Self::Hcl => tree_sitter_hcl::LANGUAGE.into(),
-            Self::Toml => tree_sitter_toml_ng::LANGUAGE.into(),
-        }
+    pub(crate) fn grammar(self) -> Option<Grammar> {
+        let (language, literals): (tree_sitter::Language, &[&str]) = match self {
+            Self::Php => (
+                tree_sitter_php::LANGUAGE_PHP.into(),
+                &["string", "encapsed_string", "integer", "float"],
+            ),
+            Self::TypeScript => (
+                tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+                &SCRIPT_LITERALS,
+            ),
+            Self::Tsx => (
+                tree_sitter_typescript::LANGUAGE_TSX.into(),
+                &SCRIPT_LITERALS,
+            ),
+            Self::JavaScript => (tree_sitter_javascript::LANGUAGE.into(), &SCRIPT_LITERALS),
+            Self::Yaml => (
+                tree_sitter_yaml::LANGUAGE.into(),
+                &[
+                    "double_quote_scalar",
+                    "single_quote_scalar",
+                    "integer_scalar",
+                    "float_scalar",
+                ],
+            ),
+            Self::Hcl => (
+                tree_sitter_hcl::LANGUAGE.into(),
+                &["numeric_lit", "string_lit", "quoted_template"],
+            ),
+            Self::Toml => (
+                tree_sitter_toml_ng::LANGUAGE.into(),
+                &[
+                    "string",
+                    "integer",
+                    "float",
+                    "local_date",
+                    "local_date_time",
+                    "local_time",
+                    "offset_date_time",
+                ],
+            ),
+            Self::Shell => (
+                tree_sitter_bash::LANGUAGE.into(),
+                &["string", "raw_string", "ansi_c_string", "number"],
+            ),
+            Self::Dockerfile => return None,
+        };
+        Some(Grammar { language, literals })
     }
 }
 
@@ -56,7 +124,7 @@ mod tests {
     use super::Language;
 
     #[test]
-    fn picks_the_language_by_extension() {
+    fn picks_the_language_by_extension_or_name() {
         let cases = [
             ("a.php", Some(Language::Php)),
             ("a.ts", Some(Language::TypeScript)),
@@ -74,6 +142,24 @@ mod tests {
             (".tflint.hcl", Some(Language::Hcl)),
             ("prod.tfvars", Some(Language::Hcl)),
             (".mise.toml", Some(Language::Toml)),
+            ("a.sh", Some(Language::Shell)),
+            ("bin/a.bash", Some(Language::Shell)),
+            ("Dockerfile", Some(Language::Dockerfile)),
+            ("docker/Dockerfile.dev", Some(Language::Dockerfile)),
+            ("Containerfile", Some(Language::Dockerfile)),
+            ("Containerfile.test", Some(Language::Dockerfile)),
+            ("app.dockerfile", Some(Language::Dockerfile)),
+            ("app.Dockerfile", Some(Language::Dockerfile)),
+            ("app.containerfile", Some(Language::Dockerfile)),
+            ("app.Containerfile", Some(Language::Dockerfile)),
+            ("Dockerfile.toml", Some(Language::Toml)),
+            ("Dockerfile.dockerignore", None),
+            ("Containerfile.containerignore", None),
+            (".dockerignore", None),
+            ("Dockerfiles", None),
+            ("dockerfile", None),
+            ("MyDockerfile", None),
+            ("a.zsh", None),
             ("mise.lock", None),
             ("README.md", None),
             ("Makefile", None),
