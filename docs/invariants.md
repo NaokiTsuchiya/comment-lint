@@ -77,7 +77,7 @@ The tests are in [`src/tests/properties.rs`](../src/tests/properties.rs).
 
 ## Neither
 
-Whether tree-sitter reads a language correctly, and whether a rule is a good rule, are not invariants of this code. The examples in the other tests cover them.
+Whether tree-sitter or Oxc reads a language correctly, and whether a rule is a good rule, are not invariants of this code. The examples in the other tests cover them.
 
 ## State diagrams
 

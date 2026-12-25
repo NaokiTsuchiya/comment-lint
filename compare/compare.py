@@ -35,8 +35,7 @@ READERS = [
 ]
 # Valid files with a syntax error, and comment lines not read there.
 UNREAD_AT_MOST = {
-    "TypeScript": (531, 0),
-    "JavaScript": (4, 0),
+    "JavaScript": (1, 0),
     "Python": (24, 6),
     "Rust": (3, 0),
     "Shell": (21, 330),

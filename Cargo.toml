@@ -2,7 +2,7 @@
 name = "comment-lint"
 version = "0.3.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.98"
 description = "Lint and list comments in source code and config files"
 license = "MIT"
 repository = "https://github.com/NaokiTsuchiya/comment-lint"
@@ -11,6 +11,11 @@ include = ["/src", "/tests", "/docs", "/schema", "/README.md", "/LICENSE"]
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 globset = "0.4.22"
+oxc_allocator = "0.164.0"
+oxc_ast = "0.164.0"
+oxc_ast_visit = "0.164.0"
+oxc_parser = { version = "0.164.0", default-features = false }
+oxc_span = "0.164.0"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -18,12 +23,10 @@ toml = "1.2.3"
 tree-sitter = "0.27.2"
 tree-sitter-bash = "0.25.1"
 tree-sitter-hcl = "1.1.0"
-tree-sitter-javascript = "0.25.0"
 tree-sitter-php = "0.25.2"
 tree-sitter-python = "0.25.0"
 tree-sitter-rust = "0.24.2"
 tree-sitter-toml-ng = "0.7.0"
-tree-sitter-typescript = "0.23.2"
 tree-sitter-yaml = "0.7.2"
 
 [target.'cfg(target_env = "musl")'.dependencies]

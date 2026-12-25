@@ -50,6 +50,13 @@
   ],
   "packageRules": [
     {
+      "description": "Oxc releases a breaking version every week. A new version may need a newer Rust: raise rust-version, the README and the Crate job in ci.yml.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["oxc_*"],
+      "groupName": "oxc",
+      "schedule": ["before 4am on the first day of the month"]
+    },
+    {
       "description": "One pull request a month for the parsers that comment-lint is compared with.",
       "matchFileNames": ["compare/**"],
       "groupName": "parsers to compare with",

@@ -2,7 +2,7 @@
 
 Lint and list comments in source code and config files. One binary, no runtime.
 
-It reads the [supported languages](#languages) with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
+It reads the [supported languages](#languages) with a parser, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
 
 The default stance: a comment is allowed only when it is a short constraint next to code, a short note on a literal value, or something a tool reads. There is no inline ignore.
 
@@ -22,7 +22,7 @@ With [mise](https://mise.jdx.dev/dev-tools/backends/github.html):
 mise use github:NaokiTsuchiya/comment-lint
 ```
 
-From source, with Rust 1.90 or later:
+From source, with Rust 1.98 or later:
 
 <!-- x-release-please-start-version -->
 ```sh
@@ -52,7 +52,7 @@ Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is th
 
 ### Syntax errors
 
-A syntax error is a warning on stderr. It can also come from valid code that the grammar does not know yet. The exit code is 2 when the file has a line that starts like a comment and was not read as one, because a violation may hide there:
+A syntax error is a warning on stderr. It can also come from valid code that the parser does not know yet. In JavaScript and TypeScript, reading often stops at the first error. The exit code is 2 when the file has a line that starts like a comment and was not read as one, because a violation may hide there:
 
 ```console
 comment-lint: a.sh: syntax error, lines that look like comments were not read: 3, 8
