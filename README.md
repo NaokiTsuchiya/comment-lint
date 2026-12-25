@@ -2,7 +2,7 @@
 
 Lint and list code comments. One binary, no runtime.
 
-It reads PHP, TypeScript, JavaScript, Python, YAML, HCL (Terraform), TOML and shell scripts with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
+It reads PHP, TypeScript, JavaScript, Python, Rust, YAML, HCL (Terraform), TOML and shell scripts with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
 
 The default stance: a comment is allowed only when it is a short constraint next to code, a short note on a literal value, or something a tool reads. There is no inline ignore.
 
@@ -91,6 +91,7 @@ The JSON Schemas are [`schema/check.schema.json`](schema/check.schema.json) and 
 | TypeScript | `*.ts`, `*.mts`, `*.cts`, `*.tsx` |
 | JavaScript | `*.js`, `*.mjs`, `*.cjs`, `*.jsx` |
 | Python | `*.py`, `*.pyi` |
+| Rust | `*.rs` |
 | YAML | `*.yml`, `*.yaml` |
 | HCL | `*.tf`, `*.hcl`, `*.tfvars` |
 | TOML | `*.toml` |
@@ -103,6 +104,8 @@ A shell script is read as Bash. The `#!` on its first line is not a comment. A s
 
 A Python docstring is a string, not a comment. An [inline script metadata](https://packaging.python.org/en/latest/specifications/inline-script-metadata/) block, from `# /// script` to `# ///`, is one tool directive.
 
+Consecutive `///` lines in Rust are one doc comment, and so are `//!` lines.
+
 In a Dockerfile, a comment is a line that starts with `#`, also between the lines of one instruction. Docker hands the rest of `RUN make # note` to the shell, so that note is not read, and neither is the body of a heredoc such as `RUN <<EOF`.
 
 ## Rules
@@ -110,7 +113,7 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 | Rule | Reports | Default |
 | --- | --- | --- |
 | `block-comment` | `/* */` comments, except [among JSX children](#comments-in-jsx) | on |
-| `docblock` | a `/** */` comment with prose or a tag outside the allowed list (PHP, JS, TS) | on |
+| `docblock` | a `/** */` comment with prose or a tag outside the allowed list (PHP, JS, TS), or [any doc comment in Rust](#doc-comments-in-rust) | on |
 | `file-header` | a comment before the first code, detached by a blank line | on |
 | `max-lines` | a run of standalone line comments longer than `max` | on, 2 lines |
 | `required-pattern` | a run of standalone line comments in which no line matches `pattern` | off until set |
@@ -138,6 +141,18 @@ Among the children of an element, `{/* */}` is the way to write a comment. It is
 ```
 
 `/* */` in an attribute or next to an expression, as in `{items /* note */}`, is still a block comment.
+
+### Doc comments in Rust
+
+Rust doc comments (`///`, `//!`, `/** */`, `/*! */`) have no tags, so `docblock` reports all of them, whatever its `tags` say. Where they are needed, as in a public API or in the help text that clap builds from them, switch the rule off:
+
+```toml
+[[overrides]]
+files = ["crates/api/src/**", "src/cli.rs"]
+disable = ["docblock"]
+```
+
+They are not counted by `max-lines` there either.
 
 ## Configuration
 
