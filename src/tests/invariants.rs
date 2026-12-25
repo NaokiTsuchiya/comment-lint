@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::dockerfile;
 use crate::run_state::{Input, State};
 
 const STATES: [State; 4] = [
@@ -32,22 +33,60 @@ fn arrow(state: State, input: Input) -> Option<String> {
     Some(format!("{state:?} --> {next:?}: {transition}"))
 }
 
-#[test]
-fn the_diagram_of_runs_shows_the_transitions_of_the_code() {
-    let page = include_str!("../../docs/invariants.md");
-    let (_, diagram) = page.split_once("[*] --> BeforeCode\n").unwrap();
+const PAGE: &str = include_str!("../../docs/invariants.md");
+
+fn assert_drawn(start: &str, coded: &BTreeSet<String>) {
+    let (_, diagram) = PAGE.split_once(&format!("[*] --> {start}\n")).unwrap();
     let (diagram, _) = diagram.split_once("```").unwrap();
     let drawn: BTreeSet<String> = diagram.lines().map(|line| line.trim().into()).collect();
-    let coded: BTreeSet<String> = STATES
-        .iter()
-        .flat_map(|&state| INPUTS.iter().filter_map(move |&input| arrow(state, input)))
-        .collect();
-    assert_eq!(drawn, coded);
+    assert_eq!(&drawn, coded);
     for id in coded.iter().flat_map(|arrow| arrow.split([' ', ':'])) {
         let anchor = format!("<a id=\"{}\"></a>`{id}`", id.to_lowercase());
         assert!(
-            id.is_empty() || id == "-->" || page.contains(&anchor),
+            id.is_empty() || id == "-->" || PAGE.contains(&anchor),
             "{id}"
         );
     }
+}
+
+#[test]
+fn the_diagram_of_runs_shows_the_transitions_of_the_code() {
+    let coded = STATES
+        .iter()
+        .flat_map(|&state| INPUTS.iter().filter_map(move |&input| arrow(state, input)))
+        .collect();
+    assert_drawn("BeforeCode", &coded);
+}
+
+#[test]
+fn the_diagram_of_dockerfiles_shows_the_transitions_of_the_code() {
+    use dockerfile::{Input, State};
+    let outside = [
+        ("", Input::Comment),
+        ("", Input::Blank),
+        ("continueLine", Input::Continues),
+        ("endInstruction", Input::Ends { heredocs: false }),
+        ("openHeredocs", Input::Ends { heredocs: true }),
+    ];
+    let inside = [
+        ("", Input::Body),
+        ("endHeredoc", Input::Delimiter { last: false }),
+        ("endLastHeredoc", Input::Delimiter { last: true }),
+    ];
+    let mut coded = BTreeSet::new();
+    for (state, inputs) in [
+        (State::Instruction, &outside[..]),
+        (State::Continued, &outside[..]),
+        (State::Heredoc, &inside[..]),
+    ] {
+        for &(transition, input) in inputs {
+            let next = state.next(input);
+            if transition.is_empty() {
+                assert_eq!(next, state);
+            } else {
+                coded.insert(format!("{state:?} --> {next:?}: {transition}"));
+            }
+        }
+    }
+    assert_drawn("Instruction", &coded);
 }
