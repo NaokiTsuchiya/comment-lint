@@ -696,6 +696,110 @@ fn docblock_tags_must_be_names_a_tag_can_have() {
 }
 
 #[test]
+fn directives_in_a_docblock_pass_in_any_order() {
+    let passes = |text: &str| {
+        let source = format!("<?php\n/**\n{text}\n */\nfunction f() {{}}\n");
+        found_with("", &source, Language::Php).is_empty()
+    };
+    for text in [
+        " * @param int $a\n * @codeCoverageIgnore",
+        " * @codeCoverageIgnore\n * @param int $a",
+        " * @return int\n * @noinspection PhpUnused",
+    ] {
+        assert!(passes(text), "{text}");
+    }
+    for text in [
+        " * @param int $a\n * @codeCoverageIgnore\n * prose",
+        " * prose\n * @codeCoverageIgnore",
+    ] {
+        assert!(!passes(text), "{text}");
+    }
+}
+
+#[test]
+fn described_tags_are_reported_for_no_description() {
+    let config = "[rules.docblock]\nno-description = ['param', 'return', 'returns', 'var', 'type', 'throws', 'psalm-param']\n";
+    let php = |tag: &str| format!("<?php\n/**\n * {tag}\n */\nfunction f() {{}}\n");
+    let js = |tag: &str| format!("/**\n * {tag}\n */\nfunction f() {{}}\n");
+    for tag in [
+        "@param int $a",
+        "@param $a",
+        "@param int ...$a",
+        "@param int &$a",
+        "@param A & B $a",
+        "@param A &B $a",
+        "@param int | string $a",
+        "@param int |string $a",
+        "@param int| string $a",
+        "@param array<string, int> $a",
+        "@param array{\n *     a: int,\n * } $a",
+        "@param callable(int, int): string $a",
+        "@param (callable(int): string)|null $a",
+        "@return",
+        "@return $this",
+        "@return ($a is int ? string : null)",
+        "@var int",
+        "@throws A|B",
+        "@psalm-param non-empty-string $a",
+        "@phpstan-param int $a described",
+        "@deprecated use g instead",
+        "@template T of Foo",
+    ] {
+        assert_eq!(found_with(config, &php(tag), Language::Php), [], "{tag}");
+    }
+    for tag in [
+        "@param int $a described",
+        "@param $a described",
+        "@param int described",
+        "@param array{\n *     a: int,\n * } $a described",
+        "@param int $a when a < b",
+        "@return int described",
+        "@var int $a described",
+        "@throws A when it fails",
+        "@psalm-param int $a described",
+    ] {
+        let found = found_with(config, &php(tag), Language::Php);
+        assert_eq!(found, [(2, "docblock")], "{tag}");
+    }
+    for tag in [
+        "@param a",
+        "@param {string} a",
+        "@param {{ b: string }} [a = 1]",
+        "@returns {Promise<void>}",
+        "@type {{\n *   b: string,\n * }}",
+    ] {
+        let found = found_with(config, &js(tag), Language::JavaScript);
+        assert_eq!(found, [], "{tag}");
+    }
+    for tag in [
+        "@param a described",
+        "@param {string} a - described",
+        "@returns described",
+        "@returns {string} described",
+        "@type {string} described",
+    ] {
+        let found = found_with(config, &js(tag), Language::TypeScript);
+        assert_eq!(found, [(1, "docblock")], "{tag}");
+    }
+}
+
+#[test]
+fn no_description_takes_tags_with_a_type_only() {
+    let compile = |tag: &str| {
+        let config = format!("[rules.docblock]\nno-description = ['param', '{tag}']\n");
+        Config::parse(&config).unwrap().compile()
+    };
+    for tag in ["type", "param-out", "property-read", "phpstan-return"] {
+        assert!(compile(tag).is_ok(), "{tag}");
+    }
+    for tag in ["deprecated", "psalm-type", "x-param", "@param", "param*"] {
+        let expected = format!("rules.docblock.no-description: `{tag}` is not a tag with a type");
+        let error = compile(tag).unwrap_err().to_string();
+        assert!(error.starts_with(&expected), "{error}");
+    }
+}
+
+#[test]
 fn config_errors_name_the_field() {
     for (config, field) in [
         ("exclude = ['a/**/[']", "exclude: "),

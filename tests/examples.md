@@ -10,10 +10,14 @@
 - ❌ [PHP: a description above the tags](#-php-a-description-above-the-tags)
 - ✅ [PHP: types that the signature cannot say](#-php-types-that-the-signature-cannot-say)
 - ✅ [PHP: a few words after a tag](#-php-a-few-words-after-a-tag)
+- ❌ [PHP: a few words after a tag that the config keeps bare](#-php-a-few-words-after-a-tag-that-the-config-keeps-bare)
+- ✅ [PHP: bare tags, and words after the others](#-php-bare-tags-and-words-after-the-others)
 - ❌ [PHP: the text of a tag goes on to the next line](#-php-the-text-of-a-tag-goes-on-to-the-next-line)
 - ❌ [PHP: a tag outside the list](#-php-a-tag-outside-the-list)
 - ✅ [PHP: a tag added to the list](#-php-a-tag-added-to-the-list)
 - ✅ [PHP: `@inheritDoc`](#-php-inheritdoc)
+- ✅ [PHP: tags of Psalm and PHPStan](#-php-tags-of-psalm-and-phpstan)
+- ✅ [PHP: code that coverage leaves out](#-php-code-that-coverage-leaves-out)
 - ❌ [PHP: `@var` in a comment with one star](#-php-var-in-a-comment-with-one-star)
 
 **Doc comments in JavaScript and TypeScript**
@@ -124,7 +128,7 @@ function format(array $row): array {}
 
 ### ✅ PHP: a few words after a tag
 
-The text on the line of an allowed tag is not looked at.
+The text on the line of an allowed tag is not looked at, unless `no-description` names the tag.
 
 ```php
 <?php
@@ -134,6 +138,46 @@ The text on the line of an allowed tag is not looked at.
  * @deprecated use Money instead
  */
 function format(int $cents): string {}
+```
+
+### ❌ PHP: a few words after a tag that the config keeps bare
+
+`no-description` lists the tags that may hold a type and a name only.
+
+```toml
+[rules.docblock]
+no-description = ["param", "return"]
+```
+
+```php
+<?php
+
+/** @param int $cents never negative */
+function format(int $cents): string {}
+
+/** @return string the price */
+function price(): string {}
+```
+
+- Line 3: docblock tag @param may hold a type and a name only, not a description (`docblock`)
+- Line 6: docblock tag @return may hold a type and a name only, not a description (`docblock`)
+
+### ✅ PHP: bare tags, and words after the others
+
+```toml
+[rules.docblock]
+no-description = ["param", "return"]
+```
+
+```php
+<?php
+
+/**
+ * @param array<string, int> $rates
+ * @return string
+ * @deprecated use Money instead
+ */
+function format(array $rates): string {}
 ```
 
 ### ❌ PHP: the text of a tag goes on to the next line
@@ -198,6 +242,52 @@ final class Price extends Base
     /** {@inheritDoc} */
     public function format(): string {}
 }
+```
+
+### ✅ PHP: tags of Psalm and PHPStan
+
+Every `@psalm-*`, `@phpstan-*` and `@phan-*` is allowed, and so are the tags that Psalm reads without a prefix.
+
+```php
+<?php
+
+/**
+ * @psalm-type Row = array{currency: string, cents: int}
+ * @psalm-immutable
+ * @api
+ * @no-named-arguments
+ */
+final class Price
+{
+    /**
+     * @psalm-param non-empty-string $currency
+     * @psalm-suppress MixedAssignment
+     * @phpstan-return list<int>
+     * @param-out int $cents
+     */
+    public function parse(string $currency, mixed &$cents): array {}
+}
+```
+
+### ✅ PHP: code that coverage leaves out
+
+`@codeCoverageIgnore` may stand alone or next to other tags.
+
+```php
+<?php
+
+/**
+ * @param int $cents
+ * @codeCoverageIgnore
+ */
+function dump(int $cents): void {}
+
+// @codeCoverageIgnoreStart
+if ($debug) {
+    dump(1);
+}
+// @codeCoverageIgnoreEnd
+exit(1); // @codeCoverageIgnore
 ```
 
 ### ❌ PHP: `@var` in a comment with one star

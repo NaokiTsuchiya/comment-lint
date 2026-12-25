@@ -122,7 +122,7 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
 A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
 
@@ -195,6 +195,7 @@ message = "only a version goes next to a pinned action"
 
 [rules.docblock]
 tags = ["param", "return", "var", "throws", "template", "phpstan-*", "psalm-*"]
+no-description = ["param", "return"]
 
 [rules.block-comment]
 enabled = false
@@ -207,6 +208,8 @@ disable = ["docblock"]
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
 
 An entry of `forbidden-pattern.patterns` is a regex, or a table with `pattern` and, for that pattern alone, its own `message` and `except`. The `except` of the rule applies to every entry, and its `message` to the entries that have none. A comment is reported once, with the message of the first entry that matches.
+
+`docblock.no-description` names the tags that may hold a type and a name only, so that `@param int $cents never negative` is reported while `@deprecated use Money instead` is not. It is empty by default and takes the tags that hold a type: `param`, `param-out`, `return`, `returns`, `var`, `throws`, `type`, `prop`, `property`, `property-read` and `property-write`, and all but `type` also with `phpstan-`, `psalm-` or `phan-` before the name.
 
 `[[overrides]]` switches the rules in `disable` off for the files that match one of `files`. The other rules still apply to those files, so a header that `file-header` no longer reports is still held to `max-lines`. A file that matches several entries has the rules of all of them switched off. `list` follows the same entries: where `trailing-note` is off, it keeps the notes that `allow` would leave out.
 

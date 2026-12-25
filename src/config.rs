@@ -11,10 +11,11 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 
 use crate::directive::Directives;
 use crate::git::Location;
+use crate::tag;
 
 const FILE_NAMES: [&str; 2] = ["comment-lint.toml", ".comment-lint.toml"];
 
-const DEFAULT_TAGS: [&str; 31] = [
+const DEFAULT_TAGS: [&str; 43] = [
     "param",
     "return",
     "returns",
@@ -43,6 +44,18 @@ const DEFAULT_TAGS: [&str; 31] = [
     "internal",
     "inheritDoc",
     "readonly",
+    "inheritdoc",
+    "api",
+    "final",
+    "global",
+    "no-named-arguments",
+    "no-seal-methods",
+    "no-seal-properties",
+    "param-closure-this",
+    "param-out",
+    "pure",
+    "seal-methods",
+    "seal-properties",
     "phpstan-*",
     "psalm-*",
     "phan-*",
@@ -122,11 +135,12 @@ impl Default for ToggleConfig {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct DocblockConfig {
     enabled: bool,
     message: Option<String>,
     tags: Vec<String>,
+    no_description: Vec<String>,
 }
 
 impl Default for DocblockConfig {
@@ -135,6 +149,7 @@ impl Default for DocblockConfig {
             enabled: true,
             message: None,
             tags: DEFAULT_TAGS.iter().map(ToString::to_string).collect(),
+            no_description: Vec::new(),
         }
     }
 }
@@ -326,9 +341,14 @@ pub struct Docblock {
     pub message: Option<String>,
     exact: Vec<String>,
     prefixes: Vec<String>,
+    no_description: Vec<String>,
 }
 
 impl Docblock {
+    pub fn forbids_description(&self, tag: &str) -> bool {
+        self.no_description.iter().any(|name| name == tag)
+    }
+
     pub fn allows(&self, tag: &str) -> bool {
         self.exact.iter().any(|exact| exact == tag)
             || self.prefixes.iter().any(|prefix| tag.starts_with(prefix))
@@ -426,7 +446,7 @@ impl Config {
             }),
             docblock: match rules.docblock.enabled {
                 false => None,
-                true => Some(docblock(rules.docblock.message, &rules.docblock.tags)?),
+                true => Some(docblock(rules.docblock)?),
             },
             file_header: rules.file_header.enabled.then_some(Toggle {
                 message: rules.file_header.message,
@@ -492,17 +512,17 @@ fn globs(patterns: &[String]) -> Result<GlobSet, globset::Error> {
     set.build()
 }
 
-fn docblock(message: Option<String>, tags: &[String]) -> Result<Docblock, ConfigError> {
+fn docblock(config: DocblockConfig) -> Result<Docblock, ConfigError> {
     let is_name = |name: &str| {
         name.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     };
     let mut exact = Vec::new();
     let mut prefixes = Vec::new();
-    for tag in tags {
+    for tag in config.tags {
         match tag.strip_suffix('*') {
             Some(prefix) if is_name(prefix) => prefixes.push(prefix.to_string()),
-            None if is_name(tag) && !tag.is_empty() => exact.push(tag.clone()),
+            None if is_name(&tag) && !tag.is_empty() => exact.push(tag),
             _ => {
                 return Err(ConfigError(format!(
                     "rules.docblock.tags: `{tag}` is not a tag name: use letters, digits, - and _ without the @, and * only at the end"
@@ -510,10 +530,16 @@ fn docblock(message: Option<String>, tags: &[String]) -> Result<Docblock, Config
             }
         }
     }
+    if let Some(tag) = config.no_description.iter().find(|tag| !tag::is_typed(tag)) {
+        return Err(ConfigError(format!(
+            "rules.docblock.no-description: `{tag}` is not a tag with a type, such as param or return"
+        )));
+    }
     Ok(Docblock {
-        message,
+        message: config.message,
         exact,
         prefixes,
+        no_description: config.no_description,
     })
 }
 

@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::config::{Docblock, ForbiddenPattern, Settings, TrailingNote};
+use crate::directive::Directives;
 use crate::extract::{Comment, Kind};
 use crate::language::Language;
+use crate::tag;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Violation {
@@ -38,7 +40,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: DOCBLOCK,
         summary: "Docblocks may hold allowed tags only, not descriptions.",
-        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag. In Rust, reports every doc comment (///, //!, /** */ and /*! */): they have no tags.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list).",
+        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag, and a line that is a tool directive is left out. In Rust, reports every doc comment (///, //!, /** */ and /*! */): they have no tags.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list), no-description (tags that may hold a type and a name only: param, param-out, return, returns, var, throws, type, prop, property, property-read, property-write, or one of them after phpstan-, psalm- or phan-, except type).",
     },
     RuleInfo {
         id: FILE_HEADER,
@@ -128,7 +130,7 @@ fn inspect(
                 Language::Rust => Some(message(&rule.message, || {
                     "doc comments are not allowed".to_string()
                 })),
-                _ => docblock(&comment.text, rule),
+                _ => docblock(&comment.text, language, &settings.directives, rule),
             })
             .map(|found| (DOCBLOCK, found)),
         Kind::Line | Kind::Block if comment.trailing => settings
@@ -162,17 +164,17 @@ fn forbidden(comment: &Comment, rule: &ForbiddenPattern) -> Option<String> {
     }))
 }
 
-fn docblock(text: &str, rule: &Docblock) -> Option<String> {
-    let mut depth = 0i32;
-    for line in text.lines().map(str::trim) {
-        if depth > 0 {
-            depth = (depth + bracket_balance(line)).max(0);
+fn docblock(
+    text: &str,
+    language: Language,
+    directives: &Directives,
+    rule: &Docblock,
+) -> Option<String> {
+    for entry in entries(text) {
+        if directives.is_match(&entry) {
             continue;
         }
-        if line.is_empty() {
-            continue;
-        }
-        let Some(tag) = tag_name(line) else {
+        let Some(tag) = tag::name(&entry) else {
             return Some(message(&rule.message, || {
                 "docblocks may hold tags only, not descriptions".to_string()
             }));
@@ -182,32 +184,33 @@ fn docblock(text: &str, rule: &Docblock) -> Option<String> {
                 format!("docblock tag @{tag} is not in the allowed tags")
             }));
         }
-        depth = bracket_balance(line).max(0);
+        let content = entry.trim_start_matches(['{', '@']);
+        if rule.forbids_description(tag)
+            && tag::has_description(tag, &content[tag.len()..], language)
+        {
+            return Some(message(&rule.message, || {
+                format!("docblock tag @{tag} may hold a type and a name only, not a description")
+            }));
+        }
     }
     None
 }
 
-fn tag_name(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix("{@").or_else(|| line.strip_prefix('@'))?;
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .unwrap_or(rest.len());
-    (end > 0).then(|| &rest[..end])
-}
-
-fn bracket_balance(line: &str) -> i32 {
-    let mut balance = 0;
-    let mut previous = ' ';
-    for c in line.chars() {
-        match c {
-            '{' | '[' | '(' | '<' => balance += 1,
-            '}' | ']' | ')' => balance -= 1,
-            '>' if previous != '=' && previous != '-' => balance -= 1,
-            _ => {}
+fn entries(text: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    let mut depth = 0;
+    for line in text.lines().map(str::trim) {
+        match entries.last_mut() {
+            Some(entry) if depth > 0 => {
+                entry.push('\n');
+                entry.push_str(line);
+            }
+            _ if line.is_empty() => continue,
+            _ => entries.push(line.to_string()),
         }
-        previous = c;
+        depth = (depth + tag::bracket_balance(line)).max(0);
     }
-    balance
+    entries
 }
 
 fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
