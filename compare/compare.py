@@ -78,10 +78,14 @@ def is_utf8(path):
     return True
 
 
-def read_python(source):
+def read_python(path):
+    source = path.read_bytes()
     try:
         ast.parse(source)
         tokens = list(tokenize.tokenize(io.BytesIO(source).readline))
+    except MemoryError:
+        print(f"{path.relative_to(FILES)}: Python gave up with a MemoryError", file=sys.stderr)
+        return {"ok": False, "lines": []}
     except (SyntaxError, ValueError, tokenize.TokenError):
         return {"ok": False, "lines": []}
     comments = [token for token in tokens if token.type == tokenize.COMMENT]
@@ -92,7 +96,7 @@ def read_python(source):
 def read_with_parsers():
     warnings.simplefilter("ignore")
     found = {
-        path.relative_to(FILES).as_posix(): read_python(path.read_bytes())
+        path.relative_to(FILES).as_posix(): read_python(path)
         for path in FILES.rglob("*")
         if EXTENSIONS.get(path.suffix) == "Python"
     }

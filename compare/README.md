@@ -24,5 +24,5 @@ It needs Python 3.12, Node.js, PHP 8, Go and Cargo, and takes about half a minut
 - Dockerfiles are not compared: BuildKit does not report the comments it skips.
 - The lines that hold a comment are compared, not the text or the column.
 - `corpus.txt` lists the archives the files come from, with their SHA-256. The files stay the same, so a new difference comes from a change in this repository. To add an archive, add a line.
-- A file is left out when it is not UTF-8, or when the other parser finds an error in it.
+- A file is left out when it is not UTF-8, or when the other parser finds an error in it. `tokenize` of Python 3.14 fails on a valid file with a `MemoryError`: the log names such files.
 - A valid file in which comment-lint reports a syntax error does not fail the run. The last two columns of the table count these files and the comment lines that are lost there.
