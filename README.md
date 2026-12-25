@@ -231,7 +231,7 @@ cargo llvm-cov --fail-under-lines 100
 cargo mutants
 cargo kani
 cargo deny check advisories bans sources
-mise run lint:jactionlint
+mise run lint:arbitre
 gh actions-lock --no-narrow
 ```
 
