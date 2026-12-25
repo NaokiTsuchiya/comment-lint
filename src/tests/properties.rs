@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crate::config::{Config, Settings};
 use crate::extract::{Kind, extract};
@@ -18,8 +19,14 @@ fn runner(cases: u32) -> Runner {
     }
 }
 
-fn settings(config: &str) -> Settings {
-    Config::parse(config).unwrap().compile().unwrap()
+// compiling the regexes takes most of the time of a case, so do not repeat it
+fn settings(config: &str) -> Arc<Settings> {
+    static CACHE: LazyLock<Mutex<HashMap<String, Arc<Settings>>>> = LazyLock::new(Mutex::default);
+    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    cache
+        .entry(config.to_string())
+        .or_insert_with(|| Arc::new(Config::parse(config).unwrap().compile().unwrap()))
+        .clone()
 }
 
 fn violations(source: &str, language: Language, config: &str) -> Vec<Violation> {

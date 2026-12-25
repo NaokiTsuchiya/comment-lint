@@ -110,6 +110,8 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 
 ## Rules
 
+[`tests/examples.md`](tests/examples.md) shows, with ❌ and ✅ side by side, which comments are reported and why, doc comments first.
+
 | Rule | Reports | Default |
 | --- | --- | --- |
 | `block-comment` | `/* */` comments, except [among JSX children](#comments-in-jsx) | on |
@@ -120,7 +122,7 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
 A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
 
@@ -193,6 +195,7 @@ message = "only a version goes next to a pinned action"
 
 [rules.docblock]
 tags = ["param", "return", "var", "throws", "template", "phpstan-*", "psalm-*"]
+no-description = ["param", "return"]
 
 [rules.block-comment]
 enabled = false
@@ -205,6 +208,8 @@ disable = ["docblock"]
 Every rule takes `enabled` and `message`. `comment-lint explain` lists the rules and `comment-lint explain RULE` shows the options of one.
 
 An entry of `forbidden-pattern.patterns` is a regex, or a table with `pattern` and, for that pattern alone, its own `message` and `except`. The `except` of the rule applies to every entry, and its `message` to the entries that have none. A comment is reported once, with the message of the first entry that matches.
+
+`docblock.no-description` names the tags that may hold a type and a name only, so that `@param int $cents never negative` is reported while `@deprecated use Money instead` is not. It is empty by default and takes the tags that hold a type: `param`, `param-out`, `return`, `returns`, `var`, `throws`, `type`, `prop`, `property`, `property-read` and `property-write`, and all but `type` also with `phpstan-`, `psalm-` or `phan-` before the name.
 
 `[[overrides]]` switches the rules in `disable` off for the files that match one of `files`. The other rules still apply to those files, so a header that `file-header` no longer reports is still held to `max-lines`. A file that matches several entries has the rules of all of them switched off. `list` follows the same entries: where `trailing-note` is off, it keeps the notes that `allow` would leave out.
 
@@ -224,6 +229,7 @@ gh actions-lock --no-narrow
 - A pull request fails on a mutant in the lines it changes that no test catches. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
 - [`docs/invariants.md`](docs/invariants.md) explains what must stay true whatever the input is. `src/git/proofs.rs` proves the part behind `--changed-since` with [Kani](https://model-checking.github.io/kani/). To run the proofs, install it with `cargo install --locked kani-verifier` and `cargo kani setup`.
 - `tests/corpus` holds one sample file per language, and `tests/snapshots` what `check` and `list` report for each. When a change is meant to alter them, run `INSTA_UPDATE=always cargo test --test cli corpus` and read the diff of the snapshots.
+- `tests/examples.md` is a page to read and a snapshot at once. Write the title, the reason and the code of an example, and run `INSTA_UPDATE=always cargo test examples` to generate the rest. A test fails when the tool reports anything else than the page says, so read the diff after an update. A new language or rule needs an example there. In an example with two code blocks, the first is the config.
 - The `Random seed` workflow runs the property tests every day with a new seed. When it fails, it opens an issue with the command that repeats the run.
 - `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.
 - Dependabot updates actions together with `.github/workflows/actions.lock`. After a manual change to a `uses:` line, run `gh actions-lock --no-narrow`.
