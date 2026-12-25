@@ -38,7 +38,18 @@ This holds for a hunk of any length. Splitting the text of the diff into files a
 
 These hold for a file of any length, because the proof takes one step from any point in any file. Deciding what a line is, such as code or a tool directive, is tested, not proved.
 
-The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs) and [`src/run_state/proofs.rs`](../src/run_state/proofs.rs). [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
+## Proved: where a Dockerfile has comments
+
+A `#` line is a comment everywhere but in a heredoc, so the reader has to know when a heredoc is open. [The diagram below](#reading-a-dockerfile) shows how.
+
+| Invariant | Example | If it breaks |
+| --- | --- | --- |
+| **A heredoc is open exactly until each one that the instruction announced has ended.** | After `RUN <<A <<B`, comments start again below the line `B` that follows `A`. | A line of a script is reported, or every comment below is skipped. |
+| **A comment or a blank line never ends an instruction.** | The instruction goes on below a comment between lines that end with `\`. | A heredoc is missed. |
+
+These hold for a Dockerfile of any length. Finding the heredocs in the text of an instruction is tested, not proved.
+
+The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs), [`src/run_state/proofs.rs`](../src/run_state/proofs.rs) and [`src/dockerfile/proofs.rs`](../src/dockerfile/proofs.rs). [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
 
 ## Tried on every short input: what the proofs take for granted
 
@@ -70,7 +81,7 @@ Whether tree-sitter reads a language correctly, and whether a rule is a good rul
 
 ## State diagrams
 
-Two parts of the code read their input line by line and remember where they are. Every state and transition has an id, as in [ALPS](https://datatracker.ietf.org/doc/html/draft-amundsen-richardson-foster-alps): states start with a capital letter, transitions with a small one. The diagram and the tables use the same ids. An id in small letters is also an anchor: [`invariants.md#inhunk`](#inhunk) links to `InHunk`. Input that no transition names changes nothing.
+Three parts of the code read their input line by line and remember where they are. Every state and transition has an id, as in [ALPS](https://datatracker.ietf.org/doc/html/draft-amundsen-richardson-foster-alps): states start with a capital letter, transitions with a small one. The diagram and the tables use the same ids. An id in small letters is also an anchor: [`invariants.md#inhunk`](#inhunk) links to `InHunk`. Input that no transition names changes nothing.
 
 ### Reading a diff
 
@@ -141,6 +152,37 @@ stateDiagram-v2
 | <a id="reachcode"></a>`reachCode` | `BeforeCode` → `AfterCode`<br>`RunBeforeCode` → `AfterCode` | code, also with a trailing comment | End an open run like `endAsOrdinary`. |
 
 The code is `State::next` in [`src/run_state.rs`](../src/run_state.rs), and its states have these ids. `endAsHeader`, `endAsReason` and `endAsOrdinary` are the variants of `End` there. A test fails when this diagram and the code differ. The diagram of the diff is drawn by hand.
+
+### Reading a Dockerfile
+
+```mermaid
+stateDiagram-v2
+    [*] --> Instruction
+    Instruction --> Instruction: endInstruction
+    Instruction --> Continued: continueLine
+    Continued --> Continued: continueLine
+    Continued --> Instruction: endInstruction
+    Instruction --> Heredoc: openHeredocs
+    Continued --> Heredoc: openHeredocs
+    Heredoc --> Heredoc: endHeredoc
+    Heredoc --> Instruction: endLastHeredoc
+```
+
+| State | Meaning |
+| --- | --- |
+| <a id="instruction"></a>`Instruction` | The next line of code starts an instruction. |
+| <a id="continued"></a>`Continued` | The next line of code belongs to the same instruction. |
+| <a id="heredoc"></a>`Heredoc` | Lines are the text of a heredoc. A file that ends here has a syntax error. |
+
+| Transition | From → to | When | What is done |
+| --- | --- | --- | --- |
+| <a id="continueline"></a>`continueLine` | `Instruction` → `Continued`<br>`Continued` → `Continued` | code that ends with `\`, or with the character that `# escape=` sets | Add the line to the instruction. |
+| <a id="endinstruction"></a>`endInstruction` | `Instruction` → `Instruction`<br>`Continued` → `Instruction` | other code, when the whole instruction announces no heredoc | Forget the instruction. |
+| <a id="openheredocs"></a>`openHeredocs` | `Instruction` → `Heredoc`<br>`Continued` → `Heredoc` | other code, when the whole instruction announces heredocs | Remember their names in order. |
+| <a id="endheredoc"></a>`endHeredoc` | `Heredoc` → `Heredoc` | the name of the first open heredoc, and others are open | Go to the next one. |
+| <a id="endlastheredoc"></a>`endLastHeredoc` | `Heredoc` → `Instruction` | the name of the last open heredoc | Read comments again. |
+
+The code is `State::next` in [`src/dockerfile.rs`](../src/dockerfile.rs), and its states have these ids. A test fails when this diagram and the code differ.
 
 ## When a proof fails
 

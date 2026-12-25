@@ -510,6 +510,35 @@ fn dockerfile_heredocs_need_an_instruction_that_takes_them() {
 }
 
 #[test]
+fn dockerfile_heredocs_are_found_in_the_whole_instruction() {
+    for source in [
+        "RUN cat << EOT\n# not\nEOT\n",
+        "RUN cat << \t'EOT' > a\n# not\nEOT\n",
+        "RUN cat <<\\\nEOT\n# not\nEOT\n",
+        "\\\nRUN cat <<EOT\n# not\nEOT\n",
+        "RUN a \\\n\n  && cat <<EOT\n# not\nEOT\n",
+        "onbuild copy <<EOT /a\n# not\nEOT\n",
+    ] {
+        let extraction = extract(source, Language::Dockerfile);
+        assert_eq!(extraction.comments, [], "{source}");
+        assert!(!extraction.syntax_error, "{source}");
+    }
+    for source in [
+        "RUN echo \"a \\\n <<EOT\"\n# 注記\n",
+        "RUN echo it's <<EOT\n# 注記\n",
+        "RUN echo '<<' EOT\n# 注記\n",
+        "RUN test a < EOT\n# 注記\n",
+        "ONBUILD LABEL <<EOT\n# 注記\n",
+        "ONBUILD\n# 注記\n",
+    ] {
+        let extraction = extract(source, Language::Dockerfile);
+        assert_eq!(extraction.comments.len(), 1, "{source}");
+        assert!(!extraction.syntax_error, "{source}");
+    }
+    assert!(extract("RUN <<EOT \\\n", Language::Dockerfile).syntax_error);
+}
+
+#[test]
 fn dockerfile_escape_directive_changes_line_continuation() {
     let continued = |source: &str| found(source, Language::Dockerfile).is_empty();
     assert!(continued("RUN cat \\\n  <<EOT\n# not\nEOT\n"));
