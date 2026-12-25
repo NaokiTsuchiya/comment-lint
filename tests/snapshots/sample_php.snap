@@ -1,0 +1,31 @@
+---
+source: tests/cli/corpus.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  3-3:1 file-header: a comment at the top of a file, detached from code, is not allowed
+  9-9:26 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  11-15:1 docblock: docblocks may hold tags only, not descriptions
+  37-37:9 required-pattern: comment does not match the required pattern `\b(must|never|do not)\b`
+  38-38:9 block-comment: block comments are not allowed
+  43-45:9 max-lines: comments are limited to 2 lines
+  51-51:40 forbidden-pattern: link the TODO to an issue
+  51-51:40 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  53-56:5 docblock: docblock tag @author is not in the allowed tags
+  59-59:25 forbidden-pattern: comment matches the forbidden pattern `\bpreviously\b`
+list --all (* is left out without --all)
+  3-3:1 line: "A header that is detached from the code below."
+  9-9:26 line after "use App\\Contracts\\Clock; ": "imported for the constructor"
+  11-15:1 doc: "Formats prices.\n\n@param int $cents"
+  18-18:5 doc: "@var array<string, int>"
+  21-29:5 doc: "@param array{\ncurrency: string,\ncents: int,\n} $row\n@return list<string>\n\n@phpstan-assert !null $row"
+  32-33:9 line: "The amount must never be rounded here,\nbecause the ledger stores cents."
+  35-35:23 line after "        $limit = 500; ": "cents"
+  37-37:9 line: "A hash comment that says nothing useful."
+  38-38:9 block: "a block comment"
+  43-45:9 line: "one\ntwo\nthree"
+* 46-46:9 doc: "@phpstan-ignore-next-line"
+* 50-50:5 line: "@phpstan-ignore method.unused"
+  51-51:40 line after "    private function unused(): void {} ": "TODO remove"
+  53-56:5 doc: "{@inheritDoc}\n@author Someone"
+  59-59:25 line after "        return 'price'; ": "previously \"cost\""

@@ -1,0 +1,16 @@
+---
+source: tests/cli/corpus.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  3-3:1 file-header: a comment at the top of a file, detached from code, is not allowed
+  14-16:1 max-lines: comments are limited to 2 lines
+  27-27:1 forbidden-pattern: link the TODO to an issue
+list --all (* is left out without --all)
+* 1-1:1 line: "syntax=docker/dockerfile:1"
+* 2-2:1 line: "check=skip=JSONArgsRecommended"
+  3-3:1 line: "A header for the image."
+* 8-8:1 line: "hadolint ignore=DL3018"
+  10-10:5 line: "never drop curl"
+  14-16:1 line: "one\ntwo\nthree"
+  26-27:1 line: "TODO(#3): do not drop\nTODO raise"

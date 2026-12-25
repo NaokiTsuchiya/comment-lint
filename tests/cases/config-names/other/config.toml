@@ -1,0 +1,5 @@
+[rules.max-lines]
+max = 3
+
+[rules.block-comment]
+enabled = false

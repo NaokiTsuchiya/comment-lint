@@ -1,0 +1,6 @@
+[[rules.trailing-note.allow]]
+code = '^a: '
+
+[[overrides]]
+files = ['gen/**']
+disable = ['trailing-note']

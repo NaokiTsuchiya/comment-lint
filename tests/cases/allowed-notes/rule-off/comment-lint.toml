@@ -1,0 +1,5 @@
+[rules.trailing-note]
+enabled = false
+
+[[rules.trailing-note.allow]]
+code = '^[ab]: '

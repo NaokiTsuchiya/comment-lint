@@ -1,0 +1,3 @@
+[[overrides]]
+files = ["gen/**"]
+disable = ["block-comment"]

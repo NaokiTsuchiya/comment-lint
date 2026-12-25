@@ -1,0 +1,1 @@
+exclude = ["app/gen/**", "app/pkg/**", "lib/pkg/**"]
