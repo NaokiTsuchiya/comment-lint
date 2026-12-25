@@ -170,6 +170,9 @@ jobs:
           checksum: sha256
           dry-run: true
           dry-run-intended: true
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: cargo test --release --locked --target "$TARGET" --test cli
 
   required:
     name: Required
