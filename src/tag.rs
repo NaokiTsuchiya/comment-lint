@@ -31,24 +31,26 @@ pub fn entries(raw: &str) -> Vec<String> {
         })
         .collect();
 
-    let mut entries = Vec::new();
-    let mut rest = lines.as_slice();
-    while let Some(first) = rest.first() {
-        if first.text.is_empty() {
-            rest = &rest[1..];
-            continue;
+    let mut entries: Vec<String> = Vec::new();
+    let mut indent = None;
+    let mut closes = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let inside = index < closes;
+        if !inside {
+            closes = index + bracketed(&lines[index..]);
         }
-        let mut count = bracketed(rest);
-        while rest
-            .get(count)
-            .is_some_and(|line| line.indent > first.indent && !is_start(line.text))
-        {
-            count += bracketed(&rest[count..]);
+        let goes_on = indent.is_some_and(|indent| line.indent > indent) && !is_start(line.text);
+        match entries.last_mut() {
+            Some(entry) if inside || goes_on => {
+                entry.push('\n');
+                entry.push_str(line.text);
+            }
+            _ if line.text.is_empty() => indent = None,
+            _ => {
+                entries.push(line.text.to_string());
+                indent = Some(line.indent);
+            }
         }
-        let (entry, after) = rest.split_at(count);
-        let texts: Vec<&str> = entry.iter().map(|line| line.text).collect();
-        entries.push(texts.join("\n"));
-        rest = after;
     }
     entries
 }
