@@ -1,8 +1,8 @@
 # comment-lint
 
-Lint and list code comments. One binary, no runtime.
+Lint and list comments in source code and config files. One binary, no runtime.
 
-It reads PHP, TypeScript, JavaScript, Python, Rust, YAML, HCL (Terraform), TOML and shell scripts with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
+It reads the [supported languages](#languages) with tree-sitter, so a `#` or `//` inside a string, heredoc or template is not a comment. A Dockerfile is read by Docker's own rule for comments.
 
 The default stance: a comment is allowed only when it is a short constraint next to code, a short note on a literal value, or something a tool reads. There is no inline ignore.
 
