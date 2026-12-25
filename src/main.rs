@@ -14,8 +14,12 @@ mod yaml;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write as _};
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use crate::config::{Config, Settings};
 use crate::extract::{Comment, extract, unread_lines};
@@ -24,6 +28,12 @@ use crate::language::Language;
 use crate::rules::{RULES, Run, Violation};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
+
+// the allocator of musl takes one lock for every thread, which makes several
+// threads as slow as one. The override also replaces malloc for tree-sitter.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Parser)]
 #[command(version, about = "Lint and list code comments")]
@@ -315,8 +325,8 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
             input.report(ReadError::new(path, ErrorKind::Read, error));
         }
     }
-    for candidate in candidates(selection, project, added.as_ref())? {
-        let (source, error) = load(candidate);
+    let candidates = candidates(selection, project, added.as_ref())?;
+    for (source, error) in in_parallel(&candidates, load) {
         input.sources.extend(source);
         if let Some(error) = error {
             input.report(error);
@@ -360,34 +370,54 @@ fn candidates(
     Ok(candidates)
 }
 
-fn load(candidate: Candidate) -> (Option<Source>, Option<ReadError>) {
+fn in_parallel<T: Sync, R: Send + Sync>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = thread::available_parallelism().map_or(1, NonZero::get);
+    let slots: Vec<(&T, OnceLock<R>)> = items.iter().map(|item| (item, OnceLock::new())).collect();
+    let next = AtomicUsize::new(0);
+    let take = || slots.get(next.fetch_add(1, Ordering::Relaxed));
+    thread::scope(|scope| {
+        for _ in 0..threads.min(slots.len()) {
+            scope.spawn(|| {
+                while let Some((item, result)) = take() {
+                    let _ = result.set(work(item));
+                }
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|(_, result)| result.into_inner().expect("a thread took every item"))
+        .collect()
+}
+
+fn load(candidate: &Candidate) -> (Option<Source>, Option<ReadError>) {
     let Candidate {
         path,
         from_base,
         language,
         wanted,
     } = candidate;
-    let text = match fs::read_to_string(&path) {
+    let text = match fs::read_to_string(path) {
         Ok(text) => without_bom(text),
-        Err(error) => return (None, Some(ReadError::new(&path, ErrorKind::Read, error))),
+        Err(error) => return (None, Some(ReadError::new(path, ErrorKind::Read, error))),
     };
-    if language == Language::Yaml && yaml::is_too_deep(&text) {
+    if *language == Language::Yaml && yaml::is_too_deep(&text) {
         let message = "nested too deeply to read";
-        return (None, Some(ReadError::new(&path, ErrorKind::Read, message)));
+        return (None, Some(ReadError::new(path, ErrorKind::Read, message)));
     }
-    let extraction = extract(&text, language);
+    let extraction = extract(&text, *language);
     let error = extraction.syntax_error.then(|| {
-        let mut lines = unread_lines(&text, language, &extraction.comments);
+        let mut lines = unread_lines(&text, *language, &extraction.comments);
         lines.retain(|line| wanted.touch(*line, *line));
-        ReadError::syntax(&path, lines)
+        ReadError::syntax(path, lines)
     });
     let source = Source {
-        path,
-        from_base,
-        language,
+        path: path.clone(),
+        from_base: from_base.clone(),
+        language: *language,
         text,
         comments: extraction.comments,
-        wanted,
+        wanted: wanted.clone(),
     };
     (Some(source), error)
 }
