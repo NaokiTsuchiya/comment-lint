@@ -23,10 +23,14 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    git_in(Path::new("."), args)
+    git_in(Path::new("."), args).map(|output| text(&output))
 }
 
-fn git_in<I, S>(directory: &Path, args: I) -> Result<String, GitError>
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
+}
+
+fn git_in<I, S>(directory: &Path, args: I) -> Result<Vec<u8>, GitError>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
@@ -40,14 +44,24 @@ where
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(GitError(format!("git failed: {}", stderr.trim())));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
 }
 
-fn nul_separated(output: &str) -> impl Iterator<Item = PathBuf> + '_ {
+fn nul_separated(output: &[u8]) -> impl Iterator<Item = PathBuf> + '_ {
     output
-        .split('\0')
+        .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+        .map(path_from_bytes)
+}
+
+#[cfg(unix)]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).into()
+}
+
+#[cfg(not(unix))]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    text(bytes).into()
 }
 
 #[derive(Debug)]
@@ -114,7 +128,7 @@ pub fn list_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, GitError> {
     .map(OsStr::new)
     .collect();
     args.extend(paths.iter().map(|path| path.as_os_str()));
-    let mut files: Vec<PathBuf> = nul_separated(&git(args)?).collect();
+    let mut files: Vec<PathBuf> = nul_separated(&git_in(Path::new("."), args)?).collect();
     files.sort();
     files.dedup();
     Ok(files)
@@ -135,6 +149,11 @@ impl Lines {
                 .any(|&(start, end)| start <= last && first <= end),
         }
     }
+}
+
+// the diff is read as text, so a name that is not UTF-8 is looked up as text too
+fn as_text(path: &Path) -> PathBuf {
+    path.to_string_lossy().into_owned().into()
 }
 
 #[derive(Debug, Default)]
@@ -162,6 +181,7 @@ impl Added {
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
+            "--text",
             "--inter-hunk-context=0",
             "--relative",
             "--src-prefix=a/",
@@ -171,17 +191,17 @@ impl Added {
             "--",
         ];
         let diff = git_in(&root, arguments)?;
-        let mut files: HashMap<PathBuf, Lines> = parse_added(&diff)
+        let mut files: HashMap<PathBuf, Lines> = parse_added(&text(&diff))
             .into_iter()
             .map(|(path, ranges)| (path, Lines::Ranges(ranges)))
             .collect();
         let untracked = git_in(&root, ["ls-files", "-z", "--others", "--exclude-standard"])?;
-        files.extend(nul_separated(&untracked).map(|path| (path, Lines::All)));
+        files.extend(nul_separated(&untracked).map(|path| (as_text(&path), Lines::All)));
         Ok(Self(files))
     }
 
     pub fn lines(&self, path: &Path) -> Option<&Lines> {
-        self.0.get(path)
+        self.0.get(&as_text(path))
     }
 }
 
