@@ -1,1 +1,2 @@
 additional_cargo_args = ["--locked"]
+exclude_globs = ["src/git/proofs.rs"]

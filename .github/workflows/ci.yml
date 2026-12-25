@@ -87,6 +87,21 @@ jobs:
       - run: git diff HEAD^1 HEAD > "$RUNNER_TEMP/head.diff"
       - run: cargo mutants --no-shuffle --jobs 2 --in-diff "$RUNNER_TEMP/head.diff"
 
+  proofs:
+    name: Proofs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo install --locked kani-verifier@0.69.0
+      - run: cargo kani setup
+      - run: cargo kani --output-format terse
+
   lint:
     name: Lint
     runs-on: ubuntu-26.04
@@ -159,7 +174,7 @@ jobs:
   required:
     name: Required
     if: ${{ always() && github.event_name != 'push' }}
-    needs: [test, crate, coverage, mutants, lint, package]
+    needs: [test, crate, coverage, mutants, proofs, lint, package]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

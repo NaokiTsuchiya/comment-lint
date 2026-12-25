@@ -4,6 +4,9 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+#[cfg(kani)]
+mod proofs;
+
 #[derive(Debug)]
 pub struct GitError(String);
 
@@ -245,15 +248,18 @@ fn unquote(quoted: &str) -> Option<String> {
             b'r' => b'\r',
             b't' => b'\t',
             b'v' => 0x0b,
-            first @ b'0'..=b'3' => {
-                let second = rest.next().filter(u8::is_ascii_digit)?;
-                let third = rest.next().filter(u8::is_ascii_digit)?;
-                (first - b'0') * 64 + (second - b'0') * 8 + (third - b'0')
-            }
+            first @ b'0'..=b'7' => octal([first, rest.next()?, rest.next()?])?,
             literal => literal,
         });
     }
     String::from_utf8(bytes).ok()
+}
+
+fn octal(digits: [u8; 3]) -> Option<u8> {
+    digits.iter().try_fold(0u8, |value, digit| match digit {
+        b'0'..=b'7' => value.checked_mul(8)?.checked_add(digit - b'0'),
+        _ => None,
+    })
 }
 
 fn hunk(line: &str) -> Option<(usize, usize)> {
@@ -429,5 +435,7 @@ diff --git \"a/\\343\\201\\202.ts\" \"b/\\343\\201\\202.ts\"
         );
         assert_eq!(unquote(r"\"), None);
         assert_eq!(unquote(r"\01"), None);
+        assert_eq!(unquote(r"\399"), None);
+        assert_eq!(unquote(r"\400"), None);
     }
 }

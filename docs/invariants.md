@@ -1,0 +1,126 @@
+# Invariants
+
+What must stay true in comment-lint whatever the input is, and what breaks when it does not.
+
+An invariant is either **proved** or **tested**. A proof covers every possible value within the limits written next to it. A test tries random inputs: at least 200 per invariant on a pull request, and 10,000 with a new seed every day.
+
+## Proved: which lines `--changed-since` looks at
+
+The diff is reduced to ranges of added lines. Adding lines 3, 4 and 12 gives `3-4` and `12-12`. A mistake here hides a violation without any message.
+
+| Invariant | Example | If it breaks |
+| --- | --- | --- |
+| **An added line is recorded, and no other line is.** The ranges stay in order and never overlap. | After `3-4`, adding 5 gives `3-5`. Adding 12 gives `3-4` and `12-12`. | A new comment is skipped, or an old one is reported. |
+| **A comment is checked exactly when one of its lines was added.** | With `3-5` recorded, a comment on lines 5 to 8 is checked. One on lines 6 to 8 is not. | The same. |
+| **An octal escape is read back as the byte git wrote.** Anything that is not such an escape is refused. | `\177` is the byte 127. `\399` is refused. | A file with a control character in its name is skipped. |
+
+Limits:
+
+- The first two are proved for every line number, starting from at most two recorded ranges. The code only looks at the last range when it adds a line, so more ranges should make no difference, but that is reasoning and not part of the proof.
+- The first one relies on git listing the added lines from top to bottom.
+- Reading the diff itself is tested, not proved.
+
+The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs), in the order of the table. [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
+
+## Tested: everything around it
+
+| Invariant | If it breaks |
+| --- | --- |
+| The ranges read from a diff are the lines that were added, also when a line looks like a diff header or a file name needs quotes. | `--changed-since` checks the wrong lines. |
+| Comments come in the order of the file, and each position lies inside the file. | A report points at the wrong place. |
+| Text in a string is never a comment. | `"# not a comment"` is reported. |
+| A violation starts where a comment starts, and violations are in the order of the file. | A report points at code. |
+| A line comment on a line of its own belongs to exactly one run of comments, unless it is a tool directive. A run has no gaps. | `max-lines` counts wrong, or a comment is reported twice. |
+| A rule that is switched off reports nothing. | The config is ignored. |
+
+The tests are in [`src/tests/properties.rs`](../src/tests/properties.rs).
+
+## Neither
+
+Whether tree-sitter reads a language correctly, and whether a rule is a good rule, are not invariants of this code. The examples in the other tests cover them.
+
+## State diagrams
+
+Two parts of the code read their input line by line and remember where they are. Every state and transition has an id, as in [ALPS](https://datatracker.ietf.org/doc/html/draft-amundsen-richardson-foster-alps): states start with a capital letter, transitions with a small one. The diagram and the tables use the same ids. An id in small letters is also an anchor: [`invariants.md#inhunk`](#inhunk) links to `InHunk`. Input that no transition names changes nothing.
+
+### Reading a diff
+
+Only a `+` line in `InHunk` counts as added, so a line of code that looks like a diff header changes nothing. A hunk ends after the number of lines its header gives, not at a line that looks like the next header.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NoFile
+    NoFile --> InFile: openFile
+    InFile --> NoFile: leaveFile
+    InFile --> InHunk: openHunk
+    InHunk --> InHunk: recordLine, passLine, skipLine
+    InHunk --> InFile: closeHunk
+```
+
+| State | Meaning |
+| --- | --- |
+| <a id="nofile"></a>`NoFile` | No file to record lines for: at the start, between files, and in a deleted file. |
+| <a id="infile"></a>`InFile` | The name of the file is known, and no hunk is open. |
+| <a id="inhunk"></a>`InHunk` | Some of the new lines that the hunk header announced are still to be read. |
+
+| Transition | From → to | When | What is done |
+| --- | --- | --- | --- |
+| <a id="openfile"></a>`openFile` | `NoFile` → `InFile` | `+++` with a file name. `+++ /dev/null`, a deleted file, is not one. | Remember the name. |
+| <a id="leavefile"></a>`leaveFile` | `InFile` → `NoFile` | `diff --git` | Forget the name. |
+| <a id="openhunk"></a>`openHunk` | `InFile` → `InHunk` | `@@` with at least one new line | Take the first line number and the number of lines. |
+| <a id="recordline"></a>`recordLine` | `InHunk` → `InHunk` | `+` | Record the number, then go to the next one. **This is the step that is proved.** |
+| <a id="passline"></a>`passLine` | `InHunk` → `InHunk` | an unchanged line | Go to the next number. |
+| <a id="skipline"></a>`skipLine` | `InHunk` → `InHunk` | `-`, or `\ No newline at end of file` | Nothing: the new file does not have this line. |
+| <a id="closehunk"></a>`closeHunk` | `InHunk` → `InFile` | all new lines are read | Nothing. |
+
+The code is `parse_added` in [`src/git.rs`](../src/git.rs).
+
+### Collecting comments into runs
+
+Line comments on lines of their own that follow each other form a run. `max-lines`, `required-pattern` and `file-header` look at a run as a whole, and the transition that ends the run decides which of them do.
+
+```mermaid
+stateDiagram-v2
+    [*] --> BeforeCode
+    BeforeCode --> RunBeforeCode: startRun
+    AfterCode --> RunAfterCode: startRun
+    RunBeforeCode --> RunBeforeCode: extendRun
+    RunAfterCode --> RunAfterCode: extendRun
+    RunBeforeCode --> BeforeCode: endAsHeader
+    RunBeforeCode --> BeforeCode: endAsReason
+    RunAfterCode --> AfterCode: endAsReason
+    RunBeforeCode --> BeforeCode: endAsOrdinary
+    RunAfterCode --> AfterCode: endAsOrdinary
+    BeforeCode --> AfterCode: reachCode
+    RunBeforeCode --> AfterCode: reachCode
+```
+
+| State | Meaning |
+| --- | --- |
+| <a id="beforecode"></a>`BeforeCode` | No code yet, no open run. |
+| <a id="runbeforecode"></a>`RunBeforeCode` | No code yet, a run is open. |
+| <a id="aftercode"></a>`AfterCode` | There was code, no open run. |
+| <a id="runaftercode"></a>`RunAfterCode` | There was code, a run is open. |
+
+| Transition | From → to | When | What is done |
+| --- | --- | --- | --- |
+| <a id="startrun"></a>`startRun` | `BeforeCode` → `RunBeforeCode`<br>`AfterCode` → `RunAfterCode` | a line comment | Open a run with it. |
+| <a id="extendrun"></a>`extendRun` | `RunBeforeCode` → `RunBeforeCode`<br>`RunAfterCode` → `RunAfterCode` | a line comment on the next line | Add it to the run. |
+| <a id="endasheader"></a>`endAsHeader` | `RunBeforeCode` → `BeforeCode` | a blank line or the end of the file | Check the run with `file-header`, or like `endAsOrdinary` when that rule is off. |
+| <a id="endasreason"></a>`endAsReason` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | a tool directive | Check the run with `max-lines` only. |
+| <a id="endasordinary"></a>`endAsOrdinary` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | Before code: a block or doc comment, or an opening line such as `#!/bin/sh`, `<?php` or the `---` of YAML. After code: any other line, or the end of the file. | Check the run with `max-lines` and `required-pattern`. |
+| <a id="reachcode"></a>`reachCode` | `BeforeCode` → `AfterCode`<br>`RunBeforeCode` → `AfterCode` | code, also with a trailing comment | End an open run like `endAsOrdinary`. |
+
+The code is `runs` in [`src/rules.rs`](../src/rules.rs). It is tested, not proved. `endAsHeader`, `endAsReason` and `endAsOrdinary` are `Header`, `DirectiveReason` and `Code` of `Placement` there.
+
+## When a proof fails
+
+Run it on your machine:
+
+```sh
+cargo install --locked kani-verifier
+cargo kani setup
+cargo kani
+```
+
+Kani names the assertion that fails. Decide first whether the code or the invariant is wrong. When the invariant is meant to change, change the proof and this page together.

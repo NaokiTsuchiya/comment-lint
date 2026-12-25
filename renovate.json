@@ -38,6 +38,13 @@
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": ["tool:\\s*(?<depName>cargo-[a-z-]+)@(?<currentValue>\\S+)"],
       "datasourceTemplate": "crate"
+    },
+    {
+      "customType": "regex",
+      "description": "Kani, installed with cargo install.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["cargo install --locked (?<depName>kani-verifier)@(?<currentValue>\\S+)"],
+      "datasourceTemplate": "crate"
     }
   ],
   "packageRules": [
