@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* read Python files ([#29](https://github.com/NaokiTsuchiya/comment-lint/issues/29)) ([8c40021](https://github.com/NaokiTsuchiya/comment-lint/commit/8c400210c88e9640c164716ceb2cbd4304df3697))
+* read Rust files ([#31](https://github.com/NaokiTsuchiya/comment-lint/issues/31)) ([95e9c7c](https://github.com/NaokiTsuchiya/comment-lint/commit/95e9c7cc8a463a8b0e54dc71ab1d871c9e830534))
+
 ## [0.2.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 

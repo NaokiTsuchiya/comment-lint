@@ -26,7 +26,7 @@ From source, with Rust 1.90 or later:
 
 <!-- x-release-please-start-version -->
 ```sh
-cargo install --locked --git https://github.com/NaokiTsuchiya/comment-lint --tag v0.2.0
+cargo install --locked --git https://github.com/NaokiTsuchiya/comment-lint --tag v0.3.0
 ```
 <!-- x-release-please-end -->
 
