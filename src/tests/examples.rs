@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use crate::config::Config;
 use crate::extract::extract;
@@ -8,6 +9,8 @@ use crate::language::Language;
 use crate::rules::{RULES, check};
 
 const DOCUMENT: &str = include_str!("../../tests/examples.md");
+const CONTENTS: &str = "<!-- UPDATE_EXAMPLES=1 cargo test examples writes this list and every line that starts with `- Line` -->\n";
+const RESULT: &str = "- Line ";
 const OK: &str = "✅";
 const NG: &str = "❌";
 
@@ -21,7 +24,6 @@ struct Example {
     mark: String,
     title: String,
     blocks: Vec<Block>,
-    results: Vec<String>,
 }
 
 impl Example {
@@ -37,6 +39,23 @@ impl Example {
             [_] => "",
             _ => panic!("{}: one block of code, or a config and code", self.title),
         }
+    }
+
+    fn results(&self) -> Vec<String> {
+        let (code, language) = self.code();
+        let settings = Config::parse(self.config()).unwrap().compile().unwrap();
+        let extraction = extract(&code.text, language);
+        assert!(!extraction.syntax_error, "{}", self.title);
+        let settings = settings.for_path(&code.path);
+        check(&code.text, language, &extraction.comments, &settings)
+            .into_iter()
+            .map(|found| {
+                format!(
+                    "{RESULT}{}: {} (`{}`)",
+                    found.line, found.message, found.rule
+                )
+            })
+            .collect()
     }
 }
 
@@ -54,7 +73,6 @@ fn examples() -> Vec<Example> {
                 mark: mark.to_string(),
                 title: title.to_string(),
                 blocks: Vec::new(),
-                results: Vec::new(),
             });
         } else if let Some(extension) = line.strip_prefix("```") {
             let code: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
@@ -62,9 +80,6 @@ fn examples() -> Vec<Example> {
                 path: PathBuf::from(format!("example.{extension}")),
                 text: code.join("\n") + "\n",
             });
-        } else if line.starts_with("- Line ") {
-            let example = examples.last_mut().expect(line);
-            example.results.push(line.to_string());
         }
     }
     examples
@@ -79,38 +94,13 @@ fn anchor(heading: &str) -> String {
         .collect()
 }
 
-#[test]
-fn examples_report_what_the_document_says() {
-    for example in examples() {
-        let title = &example.title;
-        let (code, language) = example.code();
-        let settings = Config::parse(example.config()).unwrap().compile().unwrap();
-        let extraction = extract(&code.text, language);
-        assert!(!extraction.syntax_error, "{title}");
-        let settings = settings.for_path(&code.path);
-        let results: Vec<String> = check(&code.text, language, &extraction.comments, &settings)
-            .into_iter()
-            .map(|found| {
-                format!(
-                    "- Line {}: {} (`{}`)",
-                    found.line, found.message, found.rule
-                )
-            })
-            .collect();
-        assert_eq!(results, example.results, "{title}");
-        let mark = if results.is_empty() { OK } else { NG };
-        assert_eq!(example.mark, mark, "{title}");
-    }
-}
-
-#[test]
-fn contents_list_every_example() {
+fn contents(examples: &[Example]) -> String {
     let mut contents = String::new();
-    let mut section = String::new();
+    let mut section = "";
     let mut anchors = HashSet::new();
-    for example in examples() {
+    for example in examples {
         if section != example.section {
-            section.clone_from(&example.section);
+            section = &example.section;
             write!(contents, "\n**{section}**\n\n").unwrap();
         }
         let (mark, title) = (&example.mark, &example.title);
@@ -118,10 +108,66 @@ fn contents_list_every_example() {
         writeln!(contents, "- {mark} [{title}](#{anchor})").unwrap();
         assert!(anchors.insert(anchor), "two examples are named {title}");
     }
-    assert!(
-        DOCUMENT.contains(&format!("{contents}\n## ")),
-        "the contents of tests/examples.md must be:\n{contents}"
-    );
+    contents
+}
+
+fn generated() -> String {
+    let examples = examples();
+    let (intro, rest) = DOCUMENT.split_once(CONTENTS).unwrap();
+    let (_, body) = rest.split_once("\n## ").unwrap();
+    let mut document = format!("{intro}{CONTENTS}{}", contents(&examples));
+    let mut parts = format!("\n## {body}");
+    for example in &examples {
+        let heading = format!("\n### {} {}\n", example.mark, example.title);
+        let (before, after) = parts.split_once(&heading).unwrap();
+        document.push_str(before);
+        document.push_str(&heading);
+        let mut after = after.to_string();
+        for _ in &example.blocks {
+            let (_, start) = after.split_once("```").unwrap();
+            let (_, end) = start.split_once("\n```\n").unwrap();
+            let end = end.to_string();
+            document.push_str(&after[..after.len() - end.len()]);
+            after = end;
+        }
+        let results = example.results();
+        if !results.is_empty() {
+            document.push_str(&format!("\n{}\n", results.join("\n")));
+        }
+        let written = after
+            .strip_prefix('\n')
+            .filter(|rest| rest.starts_with(RESULT));
+        parts = written.map_or(after.clone(), |rest| {
+            rest.split_inclusive('\n')
+                .skip_while(|line| line.starts_with(RESULT))
+                .collect()
+        });
+    }
+    document + &parts
+}
+
+#[test]
+fn document_is_what_the_examples_generate() {
+    let generated = generated();
+    if env::var_os("UPDATE_EXAMPLES").is_some() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples.md");
+        fs::write(path, generated).unwrap();
+        return;
+    }
+    let hint = "run `UPDATE_EXAMPLES=1 cargo test examples` and read the diff of tests/examples.md";
+    for (written, generated) in DOCUMENT.lines().zip(generated.lines()) {
+        assert_eq!(written, generated, "{hint}");
+    }
+    assert_eq!(DOCUMENT, generated, "{hint}");
+}
+
+#[test]
+fn marks_say_whether_an_example_is_reported() {
+    for example in examples() {
+        let results = example.results();
+        let mark = if results.is_empty() { OK } else { NG };
+        assert_eq!(example.mark, mark, "{}: {results:?}", example.title);
+    }
 }
 
 #[test]
@@ -142,7 +188,7 @@ fn every_language_and_rule_has_examples() {
         assert!(
             examples
                 .iter()
-                .flat_map(|example| &example.results)
+                .flat_map(Example::results)
                 .any(|result| result.ends_with(&reported)),
             "add an example that {} reports to tests/examples.md",
             rule.id

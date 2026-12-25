@@ -2,7 +2,9 @@
 
 ❌ is a violation, ✅ is fine. Without a config above the code, the defaults apply.
 
-`cargo test` runs every example on this page and compares the lines below the code with what `check` reports, so the examples cannot differ from the tool.
+The lines below the code are generated from what `check` reports, and `cargo test` fails when they or the marks differ from it.
+
+<!-- UPDATE_EXAMPLES=1 cargo test examples writes this list and every line that starts with `- Line` -->
 
 **Doc comments in PHP**
 
