@@ -740,6 +740,9 @@ fn a_tag_takes_the_lines_indented_further() {
         "\n   @param int $a the price\n     in cents",
         " @param int $a the price\n *     in cents",
         "\n * @return int\n *     @throws A",
+        "\n * @param array<\n * int\n * > $a",
+        "\n * @param array{\n * a: (x) => b,\n * } $a",
+        "\n * @param array{\n * a: x->b,\n * } $a",
     ] {
         assert_eq!(php(text), [], "{text}");
     }
