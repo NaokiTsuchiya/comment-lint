@@ -1,0 +1,8 @@
+61994be62e85d394449546ea9381329f8259a52bd3817e66deef1cfd14eefb10 https://registry.npmjs.org/@wordpress/block-library/-/block-library-12.4.1.tgz
+95a0239a177e2825f31d01f47a0c1fdbaf312b7382b792011e1cca162ffe9e86 https://registry.npmjs.org/@wordpress/components/-/components-45.2.1.tgz
+2312f8ffd9726ffd7bd53ea12c5f13663d09a3dc3326f448c70b88f5ef6fac82 https://registry.npmjs.org/rxjs/-/rxjs-7.8.2.tgz
+84efd155bed93270286e793fc951be270b536cbd5b0eeb111f0fa3967201d698 https://registry.npmjs.org/zod/-/zod-4.6.7.tgz
+8e95a0096bebf3ac5d6eb70e10ec8c72be80d33591d6edd1c5c6bc999650f248 https://files.pythonhosted.org/packages/b5/fc/9faf7712666969381e815e9925bd8dccb8b21e81c1f8281de3c3ac0ad1dd/ruff-0.17.8.tar.gz
+15426d60693e8d1cdeb73cbbb776a2222a6953cf9e16de32e303bd9581e3cbef https://files.pythonhosted.org/packages/24/ee/343918ea09635e6971a2ade48e3d5faf44a2fc26d5b2afc83aa818b66ecd/django-6.1.4.tar.gz
+ef3b00189918a61058db74f236d11a0d21289b0f47af25ba2166f3e77bba11e1 https://proxy.golang.org/k8s.io/kubernetes/@v/v1.38.0.zip
+25eabec48c139367f5fb5222a59dafeee0c1e23c565c03f1e376e2fc60274b70 https://proxy.golang.org/github.com/hashicorp/terraform/@v/v1.17.3.zip

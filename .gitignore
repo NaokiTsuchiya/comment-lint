@@ -2,3 +2,5 @@
 /mutants.out*
 /THIRD-PARTY-LICENSES.html
 *.snap.new
+/compare/js/node_modules
+/compare/rust/target

@@ -5,11 +5,15 @@ $ comment-lint list
 a.yml:5: build
 a.yml:6: keep this
 b.php:2: @return int @throws E
+two-in-braces.tsx:3: one
 $ comment-lint list --all a.yml
 a.yml:2: checkout
 a.yml:4: renovate: datasource=npm
 a.yml:5: build
 a.yml:6: keep this
+$ comment-lint list --all two-in-braces.tsx
+two-in-braces.tsx:3: one
+two-in-braces.tsx:4: eslint-disable no-console
 $ comment-lint list --format json b.php
 {
   "comments": [

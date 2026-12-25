@@ -1,0 +1,11 @@
+[package]
+name = "comments"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ra-ap-rustc_lexer = "0.192.0"
+serde_json = "1.0.157"
+
+[workspace]

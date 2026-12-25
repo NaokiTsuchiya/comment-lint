@@ -49,6 +49,18 @@
   ],
   "packageRules": [
     {
+      "description": "One pull request a month for the parsers that comment-lint is compared with.",
+      "matchFileNames": ["compare/**"],
+      "groupName": "parsers to compare with",
+      "schedule": ["before 4am on the first day of the month"]
+    },
+    {
+      "description": "TypeScript 7 has no JavaScript API.",
+      "matchFileNames": ["compare/**"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
       "description": "One pull request for mise and the tools it installs.",
       "matchManagers": ["mise"],
       "groupName": "mise tools"

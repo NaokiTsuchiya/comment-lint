@@ -1,0 +1,73 @@
+name: Parsers
+
+on:
+  schedule:
+    - cron: "41 19 * * 0"
+  pull_request:
+    paths:
+      - .github/workflows/parsers.yml
+      - compare/**
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare with other parsers
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked
+      - run: npm ci --ignore-scripts
+        working-directory: compare/js
+      - id: compare
+        run: python3 compare/compare.py target/release/comment-lint | tee report.md
+      - id: report
+        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
+        run: |
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "report<<END_OF_REPORT"
+            cat report.md
+            echo END_OF_REPORT
+          } >> "$GITHUB_OUTPUT"
+
+  issue:
+    name: Issue
+    needs: compare
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # report the differences
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The comparison with other parsers failed
+          REPORT: ${{ needs.compare.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s\n' "\`compare/compare.py\` failed at $GITHUB_SHA. \`compare/README.md\` explains it." "" "$REPORT" "" "$RUN_URL" > body.md
+          number="$(gh issue list --app github-actions --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --label bug --body-file body.md
+          fi
