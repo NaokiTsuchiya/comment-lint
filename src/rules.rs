@@ -7,6 +7,9 @@ use crate::directive::Directives;
 use crate::extract::{Comment, Kind};
 use crate::language::Language;
 use crate::run_state::{End, Input, State};
+
+#[cfg(test)]
+mod tests;
 use crate::tag;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

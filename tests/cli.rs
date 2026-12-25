@@ -476,6 +476,138 @@ fn changed_since_keeps_comments_on_added_lines() {
     assert_eq!(run.stdout.lines().count(), 1);
 }
 
+#[derive(Clone, Copy)]
+enum Edit {
+    Keep,
+    Change,
+    Delete,
+    Insert,
+}
+
+impl Edit {
+    fn apply(self, number: usize) -> Vec<usize> {
+        match self {
+            Self::Keep => vec![number],
+            Self::Change => vec![number + 10],
+            Self::Delete => vec![],
+            Self::Insert => vec![number, number + 10],
+        }
+    }
+}
+
+fn numbered_lines(numbers: &[usize], final_newline: bool) -> Vec<String> {
+    let mut lines: Vec<String> = numbers
+        .iter()
+        .map(|number| format!("-- = {number} # {number}\n"))
+        .collect();
+    if let Some(last) = lines.last_mut().filter(|_| !final_newline) {
+        last.pop();
+    }
+    lines
+}
+
+#[test]
+fn changed_since_agrees_with_git_on_every_short_edit() {
+    const LINES: u32 = 4;
+    let edits = [Edit::Keep, Edit::Change, Edit::Delete, Edit::Insert];
+    let numbers: Vec<usize> = (1..=LINES as usize).collect();
+    let mut old_files = Vec::new();
+    let mut new_files = Vec::new();
+    let mut expected = Vec::new();
+    for script in 0..edits.len().pow(LINES) {
+        let edited: Vec<usize> = (0..LINES)
+            .flat_map(|line| {
+                let edit = edits[script / edits.len().pow(line) % edits.len()];
+                edit.apply(numbers[line as usize])
+            })
+            .collect();
+        for (variant, newlines) in [(true, true), (true, false), (false, true), (false, false)]
+            .into_iter()
+            .enumerate()
+        {
+            let name = format!("{script:03}-{variant}.toml");
+            let old = numbered_lines(&numbers, newlines.0);
+            let new = numbered_lines(&edited, newlines.1);
+            for (index, line) in new.iter().enumerate() {
+                if !old.contains(line) {
+                    expected.push(format!("{name}:{}:{}", index + 1, edited[index]));
+                }
+            }
+            old_files.push((name.clone(), old.concat()));
+            new_files.push((name, new.concat()));
+        }
+    }
+    let repo = Repo::new();
+    for (name, content) in &old_files {
+        repo.write(name, content);
+    }
+    repo.commit();
+    for (name, content) in &new_files {
+        repo.write(name, content);
+    }
+    let run = repo.run(&[
+        "list",
+        "--all",
+        "--format",
+        "json",
+        "--changed-since",
+        "HEAD",
+    ]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    let found: Vec<String> = report["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let (path, text) = (&item["path"], &item["text"]);
+            format!(
+                "{}:{}:{}",
+                path.as_str().unwrap(),
+                number(item, "line"),
+                text.as_str().unwrap()
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn changed_since_finds_a_file_with_any_ascii_character_in_its_name() {
+    let mut names: Vec<String> = (1..=127u8)
+        .map(char::from)
+        .filter(|character| *character != '/')
+        .map(|character| format!("a{character}b.toml"))
+        .collect();
+    let repo = Repo::new();
+    for name in &names {
+        repo.write(name, "a = 1\n");
+    }
+    repo.commit();
+    for name in &names {
+        repo.write(name, "a = 1\nb = 2 # new\n");
+    }
+    let run = repo.run(&[
+        "list",
+        "--all",
+        "--format",
+        "json",
+        "--changed-since",
+        "HEAD",
+    ]);
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    let mut found: Vec<&str> = report["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["path"].as_str().unwrap())
+        .collect();
+    found.sort_unstable();
+    names.sort_unstable();
+    assert_eq!(found, names);
+}
+
 #[test]
 fn changed_since_reads_only_the_files_with_added_lines() {
     let repo = Repo::new();

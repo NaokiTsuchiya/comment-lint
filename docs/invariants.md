@@ -2,7 +2,7 @@
 
 What must stay true in comment-lint whatever the input is, and what breaks when it does not.
 
-An invariant is either **proved** or **tested**. A proof covers every possible value within the limits written next to it. A test tries random inputs: at least 200 per invariant on a pull request, and 10,000 with a new seed every day.
+An invariant is **proved**, **tried on every short input**, or **tested**. A proof covers every possible value within the limits written next to it. Trying every short input leaves no gap up to its length, and says nothing about longer ones. A test tries random inputs: at least 200 per invariant on a pull request, and 10,000 with a new seed every day.
 
 ## Proved: which lines `--changed-since` looks at
 
@@ -39,6 +39,17 @@ This holds for a hunk of any length. Splitting the text of the diff into files a
 These hold for a file of any length, because the proof takes one step from any point in any file. Deciding what a line is, such as code or a tool directive, is tested, not proved.
 
 The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs) and [`src/run_state/proofs.rs`](../src/run_state/proofs.rs). [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
+
+## Tried on every short input: what the proofs take for granted
+
+| Invariant | Tried on | If it breaks |
+| --- | --- | --- |
+| **The lines that git reports as added are the ones that `--changed-since` looks at.** | The real git, with every way to keep, change, delete or add to each line of a four-line file, with and without a line break at the end. | `--changed-since` checks the wrong lines. |
+| **A changed file is found whatever its name is.** | The real git, with every ASCII character but `/` in a name. Not on Windows. | The file is skipped. |
+| **Each line of a file is taken for what it is**, so runs start and end as [the diagram below](#collecting-comments-into-runs) says. | Every TypeScript file of up to five lines made of seven kinds of line, with and without `#!` above them. | A run is cut in the wrong place, or gets the wrong rule. |
+| **Taking the comments out of a file leaves the code and every line break.** | Every text of up to four characters with two comments anywhere, in the order of the file. | A comment is taken for code, or the other way round. |
+
+The tests are in [`tests/cli.rs`](../tests/cli.rs), [`src/tests/exhaustive.rs`](../src/tests/exhaustive.rs) and [`src/rules/tests.rs`](../src/rules/tests.rs).
 
 ## Tested: everything around it
 
