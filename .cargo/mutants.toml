@@ -1,2 +1,5 @@
 additional_cargo_args = ["--locked"]
+# snapshots, random inputs and every short input are slow and do not count:
+# a unit test or a test of the command has to catch a mutant
+additional_cargo_test_args = ["--", "--skip=corpus_", "--skip=examples", "--skip=exhaustive::", "--skip=properties::"]
 exclude_globs = ["src/**/proofs.rs"]

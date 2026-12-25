@@ -85,13 +85,7 @@ jobs:
       # do not diff against the base branch: HEAD is the merge commit of the
       # pull request, and its first parent is the base it was merged into
       - run: git diff HEAD^1 HEAD > "$RUNNER_TEMP/head.diff"
-      # the property tests are slow and seldom needed to catch a mutant:
-      # the second run tries only the mutants that the first one did not catch
-      - env:
-          DIFF: ${{ runner.temp }}/head.diff
-        run: |
-          cargo mutants --no-shuffle --jobs 2 --in-diff "$DIFF" -- -- --skip properties:: ||
-            cargo mutants --no-shuffle --jobs 2 --in-diff "$DIFF" --iterate
+      - run: cargo mutants --no-shuffle --jobs 2 --in-diff "$RUNNER_TEMP/head.diff"
 
   proofs:
     name: Proofs
