@@ -136,15 +136,13 @@ enum ErrorKind {
 }
 
 impl ReadError {
-    fn report(path: &Path, kind: ErrorKind, message: impl ToString) -> Self {
-        let error = Self {
+    fn new(path: &Path, kind: ErrorKind, message: impl ToString) -> Self {
+        Self {
             path: path.display().to_string(),
             kind,
             message: message.to_string(),
             lines: Vec::new(),
-        };
-        warn(format_args!("{}: {}", error.path, error.message));
-        error
+        }
     }
 }
 
@@ -154,7 +152,7 @@ impl ReadError {
     fn syntax(path: &Path, lines: Vec<usize>) -> Self {
         if lines.is_empty() {
             let message = "syntax error, comments may be incomplete";
-            return Self::report(path, ErrorKind::Syntax, message);
+            return Self::new(path, ErrorKind::Syntax, message);
         }
         let shown: Vec<String> = lines
             .iter()
@@ -171,7 +169,7 @@ impl ReadError {
         );
         Self {
             lines,
-            ..Self::report(path, ErrorKind::Unread, message)
+            ..Self::new(path, ErrorKind::Unread, message)
         }
     }
 }
@@ -182,6 +180,11 @@ struct Input {
 }
 
 impl Input {
+    fn report(&mut self, error: ReadError) {
+        warn(format_args!("{}: {}", error.path, error.message));
+        self.errors.push(error);
+    }
+
     fn is_complete(&self) -> bool {
         self.errors
             .iter()
@@ -207,6 +210,13 @@ impl Project {
     }
 }
 
+struct Candidate {
+    path: PathBuf,
+    from_base: PathBuf,
+    language: Language,
+    wanted: Lines,
+}
+
 struct Source {
     path: PathBuf,
     from_base: PathBuf,
@@ -214,6 +224,25 @@ struct Source {
     text: String,
     comments: Vec<Comment>,
     wanted: Lines,
+}
+
+impl Source {
+    fn locate<T: Serialize>(
+        &self,
+        items: Vec<T>,
+        lines: impl Fn(&T) -> (usize, usize),
+    ) -> impl Iterator<Item = Located<T>> {
+        items
+            .into_iter()
+            .filter(move |item| {
+                let (line, end_line) = lines(item);
+                self.wanted.touch(line, end_line)
+            })
+            .map(|item| Located {
+                path: self.path.display().to_string(),
+                item,
+            })
+    }
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -277,19 +306,37 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         .as_deref()
         .map(|reference| Added::since(reference, &project.location))
         .transpose()?;
-    let mut sources = Vec::new();
-    let mut errors = Vec::new();
+    let mut input = Input {
+        sources: Vec::new(),
+        errors: Vec::new(),
+    };
     for path in &selection.paths {
         if let Err(error) = fs::metadata(path) {
-            errors.push(ReadError::report(path, ErrorKind::Read, error));
+            input.report(ReadError::new(path, ErrorKind::Read, error));
         }
     }
+    for candidate in candidates(selection, project, added.as_ref())? {
+        let (source, error) = load(candidate);
+        input.sources.extend(source);
+        if let Some(error) = error {
+            input.report(error);
+        }
+    }
+    Ok(input)
+}
+
+fn candidates(
+    selection: &Selection,
+    project: &Project,
+    added: Option<&Added>,
+) -> Result<Vec<Candidate>, Failure> {
+    let mut candidates = Vec::new();
     for path in git::list_files(&selection.paths)? {
         let Some(language) = Language::from_path(&path) else {
             continue;
         };
         let from_root = project.location.path_from_root(&path);
-        let wanted = match &added {
+        let wanted = match added {
             None => Lines::All,
             Some(added) => match added.lines(&from_root) {
                 None => continue,
@@ -303,37 +350,46 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         if !path.is_file() || project.settings.exclude.is_match(&from_base) {
             continue;
         }
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => without_bom(text),
-            Err(error) => {
-                errors.push(ReadError::report(&path, ErrorKind::Read, error));
-                continue;
-            }
-        };
-        if language == Language::Yaml && yaml::is_too_deep(&text) {
-            errors.push(ReadError::report(
-                &path,
-                ErrorKind::Read,
-                "nested too deeply to read",
-            ));
-            continue;
-        }
-        let extraction = extract(&text, language);
-        if extraction.syntax_error {
-            let mut lines = unread_lines(&text, language, &extraction.comments);
-            lines.retain(|line| wanted.touch(*line, *line));
-            errors.push(ReadError::syntax(&path, lines));
-        }
-        sources.push(Source {
+        candidates.push(Candidate {
             path,
             from_base,
             language,
-            text,
-            comments: extraction.comments,
             wanted,
         });
     }
-    Ok(Input { sources, errors })
+    Ok(candidates)
+}
+
+fn load(candidate: Candidate) -> (Option<Source>, Option<ReadError>) {
+    let Candidate {
+        path,
+        from_base,
+        language,
+        wanted,
+    } = candidate;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => without_bom(text),
+        Err(error) => return (None, Some(ReadError::new(&path, ErrorKind::Read, error))),
+    };
+    if language == Language::Yaml && yaml::is_too_deep(&text) {
+        let message = "nested too deeply to read";
+        return (None, Some(ReadError::new(&path, ErrorKind::Read, message)));
+    }
+    let extraction = extract(&text, language);
+    let error = extraction.syntax_error.then(|| {
+        let mut lines = unread_lines(&text, language, &extraction.comments);
+        lines.retain(|line| wanted.touch(*line, *line));
+        ReadError::syntax(&path, lines)
+    });
+    let source = Source {
+        path,
+        from_base,
+        language,
+        text,
+        comments: extraction.comments,
+        wanted,
+    };
+    (Some(source), error)
 }
 
 fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
@@ -343,15 +399,7 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
     for source in &input.sources {
         let settings = project.settings.for_path(&source.from_base);
         let violations = rules::check(&source.text, source.language, &source.comments, &settings);
-        found.extend(
-            violations
-                .into_iter()
-                .filter(|violation| source.wanted.touch(violation.line, violation.end_line))
-                .map(|item| Located {
-                    path: source.path.display().to_string(),
-                    item,
-                }),
-        );
+        found.extend(source.locate(violations, |violation| (violation.line, violation.end_line)));
     }
     let output: String = match args.format {
         CheckFormat::Json => {
@@ -444,15 +492,7 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
             .chain(runs.iter().map(Run::joined))
             .collect();
         comments.sort_by_key(|comment| (comment.line, comment.column));
-        found.extend(
-            comments
-                .into_iter()
-                .filter(|comment| source.wanted.touch(comment.line, comment.end_line))
-                .map(|item| Located {
-                    path: source.path.display().to_string(),
-                    item,
-                }),
-        );
+        found.extend(source.locate(comments, |comment| (comment.line, comment.end_line)));
     }
     let output: String = match args.format {
         ListFormat::Json => {
