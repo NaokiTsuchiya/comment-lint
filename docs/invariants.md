@@ -17,10 +17,28 @@ The diff is reduced to ranges of added lines. Adding lines 3, 4 and 12 gives `3-
 Limits:
 
 - The first two are proved for every line number, starting from at most two recorded ranges. The code only looks at the last range when it adds a line, so more ranges should make no difference, but that is reasoning and not part of the proof.
-- The first one relies on git listing the added lines from top to bottom.
-- Reading the diff itself is tested, not proved.
+- The first one relies on the added lines coming from top to bottom. The next table proves that inside a hunk. That the hunks of a file come in order is up to git.
 
-The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs), in the order of the table. [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
+## Proved: where a line in a hunk is
+
+| Invariant | Example | If it breaks |
+| --- | --- | --- |
+| **The number of an added line lies in the range that the hunk header announces, and grows from line to line.** | `@@ -9,2 +10,3 @@` can only add lines 10, 11 and 12. | `--changed-since` checks the wrong lines. |
+
+This holds for a hunk of any length. Splitting the text of the diff into files and headers is tested, not proved.
+
+## Proved: which comments form a run
+
+`max-lines`, `required-pattern` and `file-header` look at line comments that follow each other as one run. [The diagram below](#collecting-comments-into-runs) shows how runs start and end.
+
+| Invariant | Example | If it breaks |
+| --- | --- | --- |
+| **Every line comment that is read is in exactly one run.** No run is empty, and none is left open at the end of a file. | A comment on the last line of a file is checked too. | A comment is skipped, or reported twice. |
+| **A run is a header exactly when a blank line or the end of the file ends it before any code.** | A comment below the first line of code is never a header. | `file-header` reports an ordinary comment, or misses a header. |
+
+These hold for a file of any length, because the proof takes one step from any point in any file. Deciding what a line is, such as code or a tool directive, is tested, not proved.
+
+The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs) and [`src/run_state/proofs.rs`](../src/run_state/proofs.rs). [Kani](https://model-checking.github.io/kani/) checks them on every pull request.
 
 ## Tested: everything around it
 
@@ -68,7 +86,7 @@ stateDiagram-v2
 | <a id="openfile"></a>`openFile` | `NoFile` → `InFile` | `+++` with a file name. `+++ /dev/null`, a deleted file, is not one. | Remember the name. |
 | <a id="leavefile"></a>`leaveFile` | `InFile` → `NoFile` | `diff --git` | Forget the name. |
 | <a id="openhunk"></a>`openHunk` | `InFile` → `InHunk` | `@@` with at least one new line | Take the first line number and the number of lines. |
-| <a id="recordline"></a>`recordLine` | `InHunk` → `InHunk` | `+` | Record the number, then go to the next one. **This is the step that is proved.** |
+| <a id="recordline"></a>`recordLine` | `InHunk` → `InHunk` | `+` | Record the number, then go to the next one. |
 | <a id="passline"></a>`passLine` | `InHunk` → `InHunk` | an unchanged line | Go to the next number. |
 | <a id="skipline"></a>`skipLine` | `InHunk` → `InHunk` | `-`, or `\ No newline at end of file` | Nothing: the new file does not have this line. |
 | <a id="closehunk"></a>`closeHunk` | `InHunk` → `InFile` | all new lines are read | Nothing. |
@@ -111,7 +129,7 @@ stateDiagram-v2
 | <a id="endasordinary"></a>`endAsOrdinary` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | Before code: a block or doc comment, or an opening line such as `#!/bin/sh`, `<?php` or the `---` of YAML. After code: any other line, or the end of the file. | Check the run with `max-lines` and `required-pattern`. |
 | <a id="reachcode"></a>`reachCode` | `BeforeCode` → `AfterCode`<br>`RunBeforeCode` → `AfterCode` | code, also with a trailing comment | End an open run like `endAsOrdinary`. |
 
-The code is `runs` in [`src/rules.rs`](../src/rules.rs). It is tested, not proved. `endAsHeader`, `endAsReason` and `endAsOrdinary` are `Header`, `DirectiveReason` and `Code` of `Placement` there.
+The code is `State::next` in [`src/run_state.rs`](../src/run_state.rs), and its states have these ids. `endAsHeader`, `endAsReason` and `endAsOrdinary` are the variants of `End` there. A test fails when this diagram and the code differ. The diagram of the diff is drawn by hand.
 
 ## When a proof fails
 

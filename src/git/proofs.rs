@@ -59,3 +59,24 @@ fn octal_reads_exactly_the_digits_git_writes() {
     let written = [b'0' + byte / 64, b'0' + byte / 8 % 8, b'0' + byte % 8];
     assert!((octal(digits) == Some(byte)) == (digits == written));
 }
+
+#[kani::proof]
+fn a_hunk_numbers_its_lines_inside_the_range_it_announces() {
+    let (start, count): (usize, usize) = kani::any();
+    let Some(opened) = Hunk::new(start, count) else {
+        return;
+    };
+    assert!(opened.number == start && opened.left == count);
+    let end = start + count;
+    let mut hunk = Hunk {
+        left: kani::any_where(|left| 0 < *left && *left <= count),
+        number: kani::any(),
+    };
+    kani::assume(hunk.number >= start && hunk.number.checked_add(hunk.left) == Some(end));
+    let read = hunk.read(kani::any());
+    assert!(hunk.number.checked_add(hunk.left) == Some(end));
+    if let Some(number) = read {
+        assert!(start <= number && number < end);
+        assert!(number < hunk.number);
+    }
+}

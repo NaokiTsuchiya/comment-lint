@@ -188,29 +188,46 @@ impl Added {
 pub fn parse_added(diff: &str) -> HashMap<PathBuf, Vec<(usize, usize)>> {
     let mut added: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     let mut current: Option<PathBuf> = None;
-    let (mut left, mut number) = (0usize, 0usize);
+    let mut open: Option<Hunk> = None;
     for line in diff.lines() {
-        if left > 0 {
-            match line.bytes().next() {
-                Some(b'-' | b'\\') => continue,
-                Some(b'+') => {
-                    if let Some(path) = &current {
-                        extend(added.entry(path.clone()).or_default(), number);
-                    }
-                }
-                _ => {}
+        if let Some(hunk) = open.as_mut().filter(|hunk| hunk.left > 0) {
+            if let (Some(number), Some(path)) = (hunk.read(line.bytes().next()), &current) {
+                extend(added.entry(path.clone()).or_default(), number);
             }
-            left -= 1;
-            number += 1;
         } else if line.starts_with("diff --git ") {
             current = None;
         } else if let Some(name) = line.strip_prefix("+++ ") {
             current = destination(name);
-        } else if let Some((start, count)) = hunk(line) {
-            (left, number) = (count, start);
+        } else if line.starts_with("@@ -") {
+            open = hunk(line);
         }
     }
     added
+}
+
+struct Hunk {
+    left: usize,
+    number: usize,
+}
+
+impl Hunk {
+    fn new(start: usize, count: usize) -> Option<Self> {
+        start.checked_add(count)?;
+        Some(Self {
+            left: count,
+            number: start,
+        })
+    }
+
+    fn read(&mut self, first: Option<u8>) -> Option<usize> {
+        if let Some(b'-' | b'\\') = first {
+            return None;
+        }
+        let number = self.number;
+        self.left -= 1;
+        self.number += 1;
+        (first == Some(b'+')).then_some(number)
+    }
 }
 
 fn extend(ranges: &mut Vec<(usize, usize)>, number: usize) {
@@ -262,11 +279,12 @@ fn octal(digits: [u8; 3]) -> Option<u8> {
     })
 }
 
-fn hunk(line: &str) -> Option<(usize, usize)> {
+fn hunk(line: &str) -> Option<Hunk> {
     let rest = line.strip_prefix("@@ -")?;
     let (_, rest) = rest.split_once(" +")?;
     let (new, _) = rest.split_once(" @@")?;
-    range(new)
+    let (start, count) = range(new)?;
+    Hunk::new(start, count)
 }
 
 fn range(text: &str) -> Option<(usize, usize)> {
@@ -388,6 +406,14 @@ diff --git a/b.toml b/b.toml
         assert_eq!(added.len(), 2);
         assert_eq!(added[Path::new("a.toml")], [(18, 18), (22, 23), (31, 32)]);
         assert_eq!(added[Path::new("b.toml")], [(2, 2)]);
+    }
+
+    #[test]
+    fn hunks_past_the_last_line_number_are_ignored() {
+        let last = usize::MAX;
+        let diff = |start: usize| format!("+++ b/a.ts\n@@ -0,0 +{start} @@\n+x\n");
+        assert_eq!(ranges(&diff(last), "a.ts"), []);
+        assert_eq!(ranges(&diff(last - 1), "a.ts"), [(last - 1, last - 1)]);
     }
 
     #[test]
