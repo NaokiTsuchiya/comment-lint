@@ -40,6 +40,7 @@ fn output(command: &str) -> Value {
     repo.write("a.php", "<?php\n/** prose */\nf(); // note\n$a = 1;\n")
         .write("b.ts", "a(); /* one\ntwo */\n// three\n")
         .write("broken.php", "<?php\nfunction ( {\n")
+        .write("hidden.sh", "echo \"never closed\n# hidden\n")
         .write("latin.php", b"<?php\n// \xff\n");
     repo.report(".", &[command, ".", "missing.php"])
 }
@@ -56,14 +57,20 @@ fn kinds(items: &Value) -> Vec<&str> {
 fn check_output_matches_the_schema() {
     let report = output("check");
     assert_eq!(report["violations"].as_array().unwrap().len(), 3);
-    assert_eq!(kinds(&report["errors"]), ["read", "syntax", "read"]);
+    assert_eq!(
+        kinds(&report["errors"]),
+        ["read", "syntax", "unread", "read"]
+    );
 }
 
 #[test]
 fn list_output_matches_the_schema() {
     let report = output("list");
     assert_eq!(kinds(&report["comments"]), ["doc", "line", "block", "line"]);
-    assert_eq!(kinds(&report["errors"]), ["read", "syntax", "read"]);
+    assert_eq!(
+        kinds(&report["errors"]),
+        ["read", "syntax", "unread", "read"]
+    );
 }
 
 #[test]

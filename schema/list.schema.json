@@ -94,16 +94,25 @@
           "type": "string"
         },
         "kind": {
-          "description": "syntax: the file has a syntax error, so comments may be missing; the exit code does not change. read: the path does not exist or could not be read; the exit code is 2.",
+          "description": "syntax: the file has a syntax error, so comments may be missing; the exit code does not change. unread: the file has a syntax error, and lines that look like comments were not read; the exit code is 2. read: the path does not exist or could not be read; the exit code is 2.",
           "type": "string",
           "enum": [
             "syntax",
+            "unread",
             "read"
           ]
         },
         "message": {
           "description": "Text for people. The wording may change; use kind to tell errors apart.",
           "type": "string"
+        },
+        "lines": {
+          "description": "Only with kind unread: the lines that look like comments and were not read, counted from 1.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       }
     }
