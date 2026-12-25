@@ -174,10 +174,17 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: cargo test --release --locked --target "$TARGET" --test cli
 
+  compare:
+    name: Compare
+    if: ${{ github.event_name != 'push' }}
+    permissions:
+      contents: read # checkout
+    uses: $/.github/workflows/compare.yml
+
   required:
     name: Required
     if: ${{ always() && github.event_name != 'push' }}
-    needs: [test, crate, coverage, mutants, proofs, lint, package]
+    needs: [test, crate, coverage, mutants, proofs, lint, package, compare]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

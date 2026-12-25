@@ -3,6 +3,7 @@
   "extends": ["config:best-practices", ":semanticCommits"],
   "timezone": "Asia/Tokyo",
   "minimumReleaseAge": "7 days",
+  "automerge": true,
   "github-actions": {
     "description": "Dependabot updates actions, because it also rewrites .github/workflows/actions.lock.",
     "enabled": false
@@ -70,6 +71,11 @@
       "matchManagers": ["mise"],
       "matchPackageNames": ["shellcheck"],
       "abandonmentThreshold": "2 years"
+    },
+    {
+      "description": "A rename is a choice of another package. CI checks everything else.",
+      "matchUpdateTypes": ["replacement"],
+      "automerge": false
     }
   ]
 }
