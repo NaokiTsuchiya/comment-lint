@@ -432,13 +432,13 @@ fn changed_since_reads_files_that_git_shows_as_binary() {
     let repo = Repo::new();
     repo.write(".gitattributes", "marked.toml -diff\n")
         .write("marked.toml", "x = 1\n")
-        .write("nul.toml", "x = 1\n")
+        .write("zero.toml", "x = 1\n")
         .commit();
     repo.write("marked.toml", "x = 1\ny = [2] # added\n")
-        .write("nul.toml", "x = 1\ny = [2] # added\nz = \"\0\"\n");
+        .write("zero.toml", "x = 1\ny = [2] # added\nz = \"\0\"\n");
     let run = repo.run(&["list", "--changed-since", "main"]);
     assert_eq!(run.code, 0);
-    assert_eq!(run.stdout, "marked.toml:2: added\nnul.toml:2: added\n");
+    assert_eq!(run.stdout, "marked.toml:2: added\nzero.toml:2: added\n");
 }
 
 #[cfg(target_os = "linux")]
