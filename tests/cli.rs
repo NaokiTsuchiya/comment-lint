@@ -578,7 +578,7 @@ fn changed_since_finds_a_file_with_any_ascii_character_in_its_name() {
     let mut names: Vec<String> = (1..=127u8)
         .map(char::from)
         .filter(|character| *character != '/')
-        .map(|character| format!("a{character}b.toml"))
+        .map(|character| format!("{}{character}.toml", character as u32))
         .collect();
     let repo = Repo::new();
     for name in &names {
