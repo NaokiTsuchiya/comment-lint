@@ -244,6 +244,7 @@ gh actions-lock --no-narrow
   - `tests/corpus` holds one longer sample file per language, and `tests/snapshots` what `check` and `list` report for each.
 - A test in `tests/cli/main.rs` is for what files cannot show: a history in git, a symbolic link, a closed stdout, or an error message of the system.
 - The `Random seed` workflow runs the property tests every day with a new seed. When it fails, it opens an issue with the command that repeats the run.
+- The `Parsers` workflow compares the comments found in about 17,000 real files with other parsers once a week. [`compare/README.md`](compare/README.md) explains it.
 - `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.
 - Dependabot updates actions together with `.github/workflows/actions.lock`. After a manual change to a `uses:` line, run `gh actions-lock --no-narrow`.
 - Renovate updates crates, the toolchain and the tools in `.mise.toml`.

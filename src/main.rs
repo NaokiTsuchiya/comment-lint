@@ -430,20 +430,20 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     for source in &input.sources {
         let settings = project.settings.for_path(&source.from_base);
         let runs = rules::runs(&source.text, source.language, &source.comments, &settings);
-        let joined: HashSet<usize> = runs
+        let joined: HashSet<(usize, usize)> = runs
             .iter()
             .flat_map(|run| &run.comments)
-            .map(|comment| comment.span.start)
+            .map(|comment| (comment.line, comment.column))
             .collect();
         let mut comments: Vec<Comment> = source
             .comments
             .iter()
-            .filter(|comment| !joined.contains(&comment.span.start))
+            .filter(|comment| !joined.contains(&(comment.line, comment.column)))
             .filter(|comment| args.all || !is_tool_comment(comment, &settings))
             .cloned()
             .chain(runs.iter().map(Run::joined))
             .collect();
-        comments.sort_by_key(|comment| comment.span.start);
+        comments.sort_by_key(|comment| (comment.line, comment.column));
         found.extend(
             comments
                 .into_iter()
