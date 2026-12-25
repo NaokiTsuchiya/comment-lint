@@ -1,0 +1,20 @@
+---
+source: tests/cli/corpus.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  7-7:1 block-comment: block comments are not allowed
+  10-12:3 max-lines: comments are limited to 2 lines
+  27-27:35 forbidden-pattern: comment matches the forbidden pattern `\bpreviously\b`
+  27-27:35 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+list --all (* is left out without --all)
+* 1-1:1 line: "tflint-ignore: terraform_unused_declarations"
+  4-4:30 line after "  default = \"ap-northeast-1\" ": "Tokyo"
+  7-7:1 block: "A block comment."
+  9-9:33 line after "  bucket = \"logs-${var.region}\" ": "per region"
+  10-12:3 line: "do not shorten: audits need a year\nof logs\nin this bucket"
+  13-13:24 line after "  lifecycle_days = 365 ": "days"
+  15-15:19 line after "    Name = \"logs\" ": "shown in the console"
+  18-18:31 line after "  count = var.enabled ? 1 : 0 ": "toggle"
+* 26-26:1 line: "trivy:ignore:AVD-AWS-0089"
+  27-27:35 line after "resource \"aws_s3_bucket\" \"tmp\" {} ": "previously \"scratch\""

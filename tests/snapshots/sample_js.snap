@@ -1,0 +1,21 @@
+---
+source: tests/cli/corpus.rs
+expression: "lines.join(\"\\n\")"
+---
+check
+  5-5:1 block-comment: block comments are not allowed
+  6-6:36 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  13-13:1 docblock: docblocks may hold tags only, not descriptions
+  21-21:44 trailing-note: a trailing comment is allowed only right after a string, number or date literal
+  22-22:1 required-pattern: comment does not match the required pattern `\b(must|never|do not)\b`
+list --all (* is left out without --all)
+* 2-2:1 line: "@ts-check"
+  5-5:1 block: "global window"
+  6-6:36 line after "const path = require(\"node:path\"); ": "builtin"
+  8-11:1 doc: "@typedef {object} Options\n@property {string} root"
+  13-13:1 doc: "Resolves a path."
+  15-15:3 line: "never join with \"+\": Windows paths break"
+* 19-19:28 block after "const chunk = () => import(": "webpackChunkName: \"chunk\""
+* 20-20:14 block after "const pure = ": "@__PURE__"
+  21-21:44 line after "module.exports = { resolve, chunk, pure }; ": "exports"
+  22-22:1 line: "# sourceMappingURL=sample.js.map"

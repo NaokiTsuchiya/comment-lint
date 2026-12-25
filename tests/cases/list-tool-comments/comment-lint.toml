@@ -1,0 +1,2 @@
+[[rules.trailing-note.allow]]
+code = '^\s*contents:\s*read\s*$'

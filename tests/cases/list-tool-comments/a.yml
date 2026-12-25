@@ -1,0 +1,7 @@
+permissions:
+  contents: read # checkout
+steps:
+  # renovate: datasource=npm
+  - run: make # build
+  # keep this
+  - x: 1

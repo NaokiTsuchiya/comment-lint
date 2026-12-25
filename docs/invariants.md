@@ -49,7 +49,7 @@ The proofs are in [`src/git/proofs.rs`](../src/git/proofs.rs) and [`src/run_stat
 | **Each line of a file is taken for what it is**, so runs start and end as [the diagram below](#collecting-comments-into-runs) says. | Every TypeScript file of up to five lines made of seven kinds of line, with and without `#!` above them. | A run is cut in the wrong place, or gets the wrong rule. |
 | **Taking the comments out of a file leaves the code and every line break.** | Every text of up to four characters with two comments anywhere, in the order of the file. | A comment is taken for code, or the other way round. |
 
-The tests are in [`tests/cli.rs`](../tests/cli.rs), [`src/tests/exhaustive.rs`](../src/tests/exhaustive.rs) and [`src/rules/tests.rs`](../src/rules/tests.rs).
+The tests are in [`tests/cli/main.rs`](../tests/cli/main.rs), [`src/tests/exhaustive.rs`](../src/tests/exhaustive.rs) and [`src/rules/tests.rs`](../src/rules/tests.rs).
 
 ## Tested: everything around it
 

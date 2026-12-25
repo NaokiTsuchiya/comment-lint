@@ -1,0 +1,3 @@
+[[rules.trailing-note.allow]]
+code = '^[ab]: '
+text = '^one$'
