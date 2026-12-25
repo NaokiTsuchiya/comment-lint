@@ -40,15 +40,25 @@ comment-lint list --changed-since origin/main --format json
 comment-lint explain trailing-note
 ```
 
-`check` exits with 0 when clean, 1 on violations and 2 on a usage, config, read or write error. A reader that closes the output early, as in `comment-lint check | head`, does not change the exit code.
+`check` exits with 0 when clean, 1 on violations and 2 on a usage, config, read or write error, or when a [syntax error](#syntax-errors) hides comments. A reader that closes the output early, as in `comment-lint check | head`, does not change the exit code.
 
-`--format github` prints an annotation for each violation, a warning for a file with a syntax error, and an error for a path that cannot be read.
+`--format github` prints an annotation for each violation, a warning for a file with a syntax error, and an error for a path that cannot be read or a file with [unread comments](#syntax-errors).
 
 `list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
 
 `--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed. Files without such lines are not read, so a syntax error in them is not reported.
 
 Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. A symbolic link to a file is read only when it is named itself. To leave files out, set `exclude` in the configuration.
+
+### Syntax errors
+
+A syntax error is a warning on stderr. It can also come from valid code that the grammar does not know yet. The exit code is 2 when the file has a line that starts like a comment and was not read as one, because a violation may hide there:
+
+```console
+comment-lint: a.sh: syntax error, lines that look like comments were not read: 3, 8
+```
+
+With `--changed-since`, only added or changed lines count. The check looks at the start of a line: it does not see an unread comment after code, and it takes a `#` line in an unread string for a comment. A file that cannot be fixed can be left out with `exclude`.
 
 ### JSON output
 
@@ -77,7 +87,7 @@ Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is th
 ```
 
 - `line`, `end_line` and `column` start at 1. `column` counts Unicode scalar values, not bytes or UTF-16 code units.
-- `errors` holds the paths that were not read in full. `kind` is `syntax` for a syntax error, which leaves the exit code alone, or `read` for a path that does not exist or cannot be read, which makes it 2. The same errors go to stderr.
+- `errors` holds the paths that were not read in full. `kind` is `syntax` for a syntax error, which leaves the exit code alone, `unread` for a syntax error with lines that look like comments and were not read, listed in `lines`, or `read` for a path that does not exist or cannot be read. The last two make the exit code 2. The same errors go to stderr.
 - `message` is for people and its wording may change. Use `rule` and `kind` in scripts.
 - New versions may add properties. A usage or config error prints no JSON.
 

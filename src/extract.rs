@@ -1,4 +1,5 @@
 use std::borrow::Borrow;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -112,6 +113,21 @@ pub fn extract(source: &str, language: Language) -> Extraction {
         comments,
         syntax_error: tree.root_node().has_error(),
     }
+}
+
+// the lines that look like a comment and are not in `comments`
+pub fn unread_lines(source: &str, language: Language, comments: &[Comment]) -> Vec<usize> {
+    let read: HashSet<usize> = comments
+        .iter()
+        .flat_map(|comment| comment.line..=comment.end_line)
+        .collect();
+    source
+        .lines()
+        .zip(1..)
+        .filter(|(line, number)| language.may_be_comment(line) && !read.contains(number))
+        .map(|(_, number)| number)
+        .filter(|number| *number > 1 || !source.starts_with("#!"))
+        .collect()
 }
 
 fn is_string_content(node: Node) -> bool {

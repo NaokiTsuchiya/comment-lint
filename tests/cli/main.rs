@@ -479,6 +479,32 @@ fn yaml_nested_too_deeply_does_not_stop_the_other_files() {
 }
 
 #[test]
+fn changed_since_fails_only_for_unread_comments_on_added_lines() {
+    let repo = Repo::new();
+    repo.write("a.sh", "x=1\necho \"never closed\n# old\n")
+        .commit();
+    repo.write("a.sh", "x=2\necho \"never closed\n# old\n");
+    let run = repo.run(&["check", "--changed-since", "main"]);
+    assert_eq!(
+        (run.code, run.stderr.as_str()),
+        (
+            0,
+            "comment-lint: a.sh: syntax error, comments may be incomplete\n"
+        )
+    );
+
+    repo.write("a.sh", "x=1\necho \"never closed\n# old\n# new\n");
+    let run = repo.run(&["check", "--changed-since", "main"]);
+    assert_eq!(
+        (run.code, run.stderr.as_str()),
+        (
+            2,
+            "comment-lint: a.sh: syntax error, lines that look like comments were not read: 4\n"
+        )
+    );
+}
+
+#[test]
 fn changed_since_rejects_an_unknown_revision() {
     let repo = Repo::new();
     repo.write("a.toml", "x = 1\n").commit();

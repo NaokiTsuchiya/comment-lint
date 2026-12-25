@@ -73,6 +73,18 @@ impl Language {
         })
     }
 
+    pub fn may_be_comment(self, line: &str) -> bool {
+        let line = line.trim_start();
+        let slashes = line.starts_with("//") || line.starts_with("/*");
+        let hash = line.starts_with('#');
+        match self {
+            Self::TypeScript | Self::Tsx | Self::JavaScript | Self::Rust => slashes,
+            Self::Php => slashes || hash && !line.starts_with("#["),
+            Self::Hcl => slashes || hash,
+            Self::Python | Self::Yaml | Self::Toml | Self::Shell | Self::Dockerfile => hash,
+        }
+    }
+
     pub(crate) fn grammar(self) -> Option<Grammar> {
         let (language, literals): (tree_sitter::Language, &[&str]) = match self {
             Self::Php => (
@@ -142,6 +154,31 @@ mod tests {
     use std::path::Path;
 
     use super::Language;
+
+    #[test]
+    fn tells_which_lines_may_be_comments() {
+        let cases = [
+            (Language::Php, "//|/*|#", "#[|a // b"),
+            (Language::TypeScript, "//|/*", "#|a"),
+            (Language::Tsx, "//|/*", "#|a"),
+            (Language::JavaScript, "//|/*", "#|a"),
+            (Language::Rust, "//|/*", "#|a"),
+            (Language::Hcl, "//|/*|#", "a"),
+            (Language::Python, "#", "//|a"),
+            (Language::Yaml, "#", "//|a # b"),
+            (Language::Toml, "#", "//|a"),
+            (Language::Shell, "#", "//|/*|a"),
+            (Language::Dockerfile, "#", "//|a"),
+        ];
+        for (language, comments, others) in cases {
+            for line in comments.split('|') {
+                assert!(language.may_be_comment(&format!(" \t{line}")), "{line}");
+            }
+            for line in others.split('|') {
+                assert!(!language.may_be_comment(line), "{language:?} {line}");
+            }
+        }
+    }
 
     #[test]
     fn picks_the_language_by_extension_or_name() {

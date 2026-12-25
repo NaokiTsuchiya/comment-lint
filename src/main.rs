@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::config::{Config, Settings};
-use crate::extract::{Comment, extract};
+use crate::extract::{Comment, extract, unread_lines};
 use crate::git::{Added, Lines, Location};
 use crate::language::Language;
 use crate::rules::{RULES, Run, Violation};
@@ -123,12 +123,15 @@ struct ReadError {
     path: String,
     kind: ErrorKind,
     message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lines: Vec<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum ErrorKind {
     Syntax,
+    Unread,
     Read,
 }
 
@@ -138,9 +141,38 @@ impl ReadError {
             path: path.display().to_string(),
             kind,
             message: message.to_string(),
+            lines: Vec::new(),
         };
         warn(format_args!("{}: {}", error.path, error.message));
         error
+    }
+}
+
+const SHOWN_LINES: usize = 5;
+
+impl ReadError {
+    fn syntax(path: &Path, lines: Vec<usize>) -> Self {
+        if lines.is_empty() {
+            let message = "syntax error, comments may be incomplete";
+            return Self::report(path, ErrorKind::Syntax, message);
+        }
+        let shown: Vec<String> = lines
+            .iter()
+            .take(SHOWN_LINES)
+            .map(ToString::to_string)
+            .collect();
+        let more = match lines.len().saturating_sub(SHOWN_LINES) {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        let message = format!(
+            "syntax error, lines that look like comments were not read: {}{more}",
+            shown.join(", ")
+        );
+        Self {
+            lines,
+            ..Self::report(path, ErrorKind::Unread, message)
+        }
     }
 }
 
@@ -153,7 +185,7 @@ impl Input {
     fn is_complete(&self) -> bool {
         self.errors
             .iter()
-            .all(|error| error.kind != ErrorKind::Read)
+            .all(|error| error.kind == ErrorKind::Syntax)
     }
 }
 
@@ -288,11 +320,9 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
         }
         let extraction = extract(&text, language);
         if extraction.syntax_error {
-            errors.push(ReadError::report(
-                &path,
-                ErrorKind::Syntax,
-                "syntax error, comments may be incomplete",
-            ));
+            let mut lines = unread_lines(&text, language, &extraction.comments);
+            lines.retain(|line| wanted.touch(*line, *line));
+            errors.push(ReadError::syntax(&path, lines));
         }
         sources.push(Source {
             path,
@@ -354,12 +384,16 @@ fn check(args: &CheckArgs, config: Option<&Path>) -> Result<u8, Failure> {
             })
             .chain(input.errors.iter().map(|error| {
                 format!(
-                    "::{} file={},title=comment-lint::{}\n",
+                    "::{} file={}{},title=comment-lint::{}\n",
                     match error.kind {
                         ErrorKind::Syntax => "warning",
-                        ErrorKind::Read => "error",
+                        ErrorKind::Unread | ErrorKind::Read => "error",
                     },
                     escape_property(&error.path),
+                    error
+                        .lines
+                        .first()
+                        .map_or(String::new(), |line| format!(",line={line}")),
                     escape_data(&error.message)
                 )
             }))
