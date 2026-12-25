@@ -6,6 +6,7 @@ use crate::config::{Docblock, ForbiddenPattern, Settings, TrailingNote};
 use crate::directive::Directives;
 use crate::extract::{Comment, Kind};
 use crate::language::Language;
+use crate::run_state::{End, Input, State};
 use crate::tag;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -249,16 +250,9 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
     None
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Placement {
-    Header,
-    DirectiveReason,
-    Code,
-}
-
 pub struct Run<'a> {
     pub comments: Vec<&'a Comment>,
-    placement: Placement,
+    end: End,
 }
 
 impl Run<'_> {
@@ -282,53 +276,43 @@ pub fn runs<'a>(
     let code = without_comments(source, comments);
     let code: Vec<&str> = code.split('\n').collect();
     let mut runs: Vec<Run> = Vec::new();
-    let mut group: Vec<&Comment> = Vec::new();
-    let mut close = |group: &mut Vec<&'a Comment>, placement: Placement| {
-        if !group.is_empty() {
-            runs.push(Run {
-                comments: std::mem::take(group),
-                placement,
-            });
+    let mut open: Vec<&Comment> = Vec::new();
+    let mut state = State::BeforeCode;
+    let mut read = |input: Input, comment: Option<&'a Comment>| {
+        let end;
+        (state, end) = state.next(input);
+        if let Some(end) = end {
+            let comments = std::mem::take(&mut open);
+            runs.push(Run { comments, end });
         }
+        open.extend(comment);
     };
-    let mut seen_code = false;
     let mut resume = 0;
     for (index, line) in lines.iter().enumerate() {
         if index < resume {
             continue;
         }
-        if let Some(comment) = standalone.get(&(index + 1)) {
+        if let Some(&comment) = standalone.get(&(index + 1)) {
             if settings.directives.is_match(&comment.text) {
-                close(&mut group, Placement::DirectiveReason);
+                read(Input::Directive, None);
             } else if comment.is_line_like() {
-                group.push(comment);
+                read(Input::LineComment, Some(comment));
             } else {
-                close(&mut group, Placement::Code);
+                read(Input::OtherComment, None);
             }
             resume = comment.end_line;
             if !code[comment.end_line - 1].trim().is_empty() {
-                close(&mut group, Placement::Code);
-                seen_code = true;
+                read(Input::Code, None);
             }
-            continue;
-        }
-        let blank = line.trim().is_empty();
-        let placement = if !seen_code && blank {
-            Placement::Header
+        } else if line.trim().is_empty() {
+            read(Input::Blank, None);
+        } else if is_preamble(language, index, line) {
+            read(Input::Opening, None);
         } else {
-            Placement::Code
-        };
-        close(&mut group, placement);
-        if !blank && !is_preamble(language, index, line) {
-            seen_code = true;
+            read(Input::Code, None);
         }
     }
-    let placement = if seen_code {
-        Placement::Code
-    } else {
-        Placement::Header
-    };
-    close(&mut group, placement);
+    read(Input::Blank, None);
     runs
 }
 
@@ -340,7 +324,7 @@ fn inspect_runs(
     violations: &mut Vec<Violation>,
 ) {
     for run in runs(source, language, comments, settings) {
-        if let Some((rule, message)) = group_violation(&run.comments, run.placement, settings) {
+        if let Some((rule, message)) = group_violation(&run.comments, run.end, settings) {
             violations.push(violation(&run.joined(), rule, message));
         }
     }
@@ -375,10 +359,10 @@ fn is_preamble(language: Language, index: usize, line: &str) -> bool {
 
 fn group_violation(
     group: &[&Comment],
-    placement: Placement,
+    end: End,
     settings: &Settings,
 ) -> Option<(&'static str, String)> {
-    if let (Placement::Header, Some(rule)) = (placement, &settings.file_header) {
+    if let (End::Header, Some(rule)) = (end, &settings.file_header) {
         let default =
             || "a comment at the top of a file, detached from code, is not allowed".to_string();
         return Some((FILE_HEADER, message(&rule.message, default)));
@@ -394,7 +378,7 @@ fn group_violation(
     let rule = settings
         .required_pattern
         .as_ref()
-        .filter(|_| placement != Placement::DirectiveReason)?;
+        .filter(|_| end != End::Reason)?;
     if group
         .iter()
         .any(|comment| rule.pattern.is_match(&comment.text))

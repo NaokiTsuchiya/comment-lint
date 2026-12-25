@@ -5,6 +5,7 @@ mod extract;
 mod git;
 mod language;
 mod rules;
+mod run_state;
 mod tag;
 #[cfg(test)]
 mod tests;
