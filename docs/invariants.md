@@ -41,7 +41,7 @@ Whether tree-sitter reads a language correctly, and whether a rule is a good rul
 
 ## State diagrams
 
-Two parts of the code read their input line by line and remember where they are. Every state and transition has an id, as in [ALPS](https://datatracker.ietf.org/doc/html/draft-amundsen-richardson-foster-alps): states start with a capital letter, transitions with a small one. The diagram and the tables use the same ids. An id is also an anchor, so `invariants.md#InHunk` links to that state. Input that no transition names changes nothing.
+Two parts of the code read their input line by line and remember where they are. Every state and transition has an id, as in [ALPS](https://datatracker.ietf.org/doc/html/draft-amundsen-richardson-foster-alps): states start with a capital letter, transitions with a small one. The diagram and the tables use the same ids. An id in small letters is also an anchor: [`invariants.md#inhunk`](#inhunk) links to `InHunk`. Input that no transition names changes nothing.
 
 ### Reading a diff
 
@@ -59,19 +59,19 @@ stateDiagram-v2
 
 | State | Meaning |
 | --- | --- |
-| <a id="NoFile"></a>`NoFile` | No file to record lines for: at the start, between files, and in a deleted file. |
-| <a id="InFile"></a>`InFile` | The name of the file is known, and no hunk is open. |
-| <a id="InHunk"></a>`InHunk` | Some of the new lines that the hunk header announced are still to be read. |
+| <a id="nofile"></a>`NoFile` | No file to record lines for: at the start, between files, and in a deleted file. |
+| <a id="infile"></a>`InFile` | The name of the file is known, and no hunk is open. |
+| <a id="inhunk"></a>`InHunk` | Some of the new lines that the hunk header announced are still to be read. |
 
 | Transition | From → to | When | What is done |
 | --- | --- | --- | --- |
-| <a id="openFile"></a>`openFile` | `NoFile` → `InFile` | `+++` with a file name. `+++ /dev/null`, a deleted file, is not one. | Remember the name. |
-| <a id="leaveFile"></a>`leaveFile` | `InFile` → `NoFile` | `diff --git` | Forget the name. |
-| <a id="openHunk"></a>`openHunk` | `InFile` → `InHunk` | `@@` with at least one new line | Take the first line number and the number of lines. |
-| <a id="recordLine"></a>`recordLine` | `InHunk` → `InHunk` | `+` | Record the number, then go to the next one. **This is the step that is proved.** |
-| <a id="passLine"></a>`passLine` | `InHunk` → `InHunk` | an unchanged line | Go to the next number. |
-| <a id="skipLine"></a>`skipLine` | `InHunk` → `InHunk` | `-`, or `\ No newline at end of file` | Nothing: the new file does not have this line. |
-| <a id="closeHunk"></a>`closeHunk` | `InHunk` → `InFile` | all new lines are read | Nothing. |
+| <a id="openfile"></a>`openFile` | `NoFile` → `InFile` | `+++` with a file name. `+++ /dev/null`, a deleted file, is not one. | Remember the name. |
+| <a id="leavefile"></a>`leaveFile` | `InFile` → `NoFile` | `diff --git` | Forget the name. |
+| <a id="openhunk"></a>`openHunk` | `InFile` → `InHunk` | `@@` with at least one new line | Take the first line number and the number of lines. |
+| <a id="recordline"></a>`recordLine` | `InHunk` → `InHunk` | `+` | Record the number, then go to the next one. **This is the step that is proved.** |
+| <a id="passline"></a>`passLine` | `InHunk` → `InHunk` | an unchanged line | Go to the next number. |
+| <a id="skipline"></a>`skipLine` | `InHunk` → `InHunk` | `-`, or `\ No newline at end of file` | Nothing: the new file does not have this line. |
+| <a id="closehunk"></a>`closeHunk` | `InHunk` → `InFile` | all new lines are read | Nothing. |
 
 The code is `parse_added` in [`src/git.rs`](../src/git.rs).
 
@@ -97,19 +97,19 @@ stateDiagram-v2
 
 | State | Meaning |
 | --- | --- |
-| <a id="BeforeCode"></a>`BeforeCode` | No code yet, no open run. |
-| <a id="RunBeforeCode"></a>`RunBeforeCode` | No code yet, a run is open. |
-| <a id="AfterCode"></a>`AfterCode` | There was code, no open run. |
-| <a id="RunAfterCode"></a>`RunAfterCode` | There was code, a run is open. |
+| <a id="beforecode"></a>`BeforeCode` | No code yet, no open run. |
+| <a id="runbeforecode"></a>`RunBeforeCode` | No code yet, a run is open. |
+| <a id="aftercode"></a>`AfterCode` | There was code, no open run. |
+| <a id="runaftercode"></a>`RunAfterCode` | There was code, a run is open. |
 
 | Transition | From → to | When | What is done |
 | --- | --- | --- | --- |
-| <a id="startRun"></a>`startRun` | `BeforeCode` → `RunBeforeCode`<br>`AfterCode` → `RunAfterCode` | a line comment | Open a run with it. |
-| <a id="extendRun"></a>`extendRun` | `RunBeforeCode` → `RunBeforeCode`<br>`RunAfterCode` → `RunAfterCode` | a line comment on the next line | Add it to the run. |
-| <a id="endAsHeader"></a>`endAsHeader` | `RunBeforeCode` → `BeforeCode` | a blank line or the end of the file | Check the run with `file-header`, or like `endAsOrdinary` when that rule is off. |
-| <a id="endAsReason"></a>`endAsReason` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | a tool directive | Check the run with `max-lines` only. |
-| <a id="endAsOrdinary"></a>`endAsOrdinary` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | Before code: a block or doc comment, or an opening line such as `#!/bin/sh`, `<?php` or the `---` of YAML. After code: any other line, or the end of the file. | Check the run with `max-lines` and `required-pattern`. |
-| <a id="reachCode"></a>`reachCode` | `BeforeCode` → `AfterCode`<br>`RunBeforeCode` → `AfterCode` | code, also with a trailing comment | End an open run like `endAsOrdinary`. |
+| <a id="startrun"></a>`startRun` | `BeforeCode` → `RunBeforeCode`<br>`AfterCode` → `RunAfterCode` | a line comment | Open a run with it. |
+| <a id="extendrun"></a>`extendRun` | `RunBeforeCode` → `RunBeforeCode`<br>`RunAfterCode` → `RunAfterCode` | a line comment on the next line | Add it to the run. |
+| <a id="endasheader"></a>`endAsHeader` | `RunBeforeCode` → `BeforeCode` | a blank line or the end of the file | Check the run with `file-header`, or like `endAsOrdinary` when that rule is off. |
+| <a id="endasreason"></a>`endAsReason` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | a tool directive | Check the run with `max-lines` only. |
+| <a id="endasordinary"></a>`endAsOrdinary` | `RunBeforeCode` → `BeforeCode`<br>`RunAfterCode` → `AfterCode` | Before code: a block or doc comment, or an opening line such as `#!/bin/sh`, `<?php` or the `---` of YAML. After code: any other line, or the end of the file. | Check the run with `max-lines` and `required-pattern`. |
+| <a id="reachcode"></a>`reachCode` | `BeforeCode` → `AfterCode`<br>`RunBeforeCode` → `AfterCode` | code, also with a trailing comment | End an open run like `endAsOrdinary`. |
 
 The code is `runs` in [`src/rules.rs`](../src/rules.rs). It is tested, not proved. `endAsHeader`, `endAsReason` and `endAsOrdinary` are `Header`, `DirectiveReason` and `Code` of `Placement` there.
 
