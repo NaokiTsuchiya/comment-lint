@@ -45,7 +45,7 @@ impl Language {
     ];
 
     pub fn from_path(path: &Path) -> Option<Self> {
-        let name = path.file_name()?.to_str()?;
+        let name = path.file_name()?.to_string_lossy();
         let extension = path.extension().and_then(|extension| extension.to_str());
         Some(match extension {
             Some("php") => Self::Php,

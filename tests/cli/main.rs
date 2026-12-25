@@ -428,6 +428,57 @@ fn changed_since_ignores_the_diff_settings_of_the_user() {
 }
 
 #[test]
+fn changed_since_reads_files_that_git_shows_as_binary() {
+    let repo = Repo::new();
+    repo.write(".gitattributes", "marked.toml -diff\n")
+        .write("marked.toml", "x = 1\n")
+        .write("zero.toml", "x = 1\n")
+        .commit();
+    repo.write("marked.toml", "x = 1\ny = [2] # added\n")
+        .write("zero.toml", "x = 1\ny = [2] # added\nz = \"\0\"\n");
+    let run = repo.run(&["list", "--changed-since", "main"]);
+    assert_eq!(run.code, 0);
+    assert_eq!(run.stdout, "marked.toml:2: added\nzero.toml:2: added\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_not_utf8_is_read() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let repo = Repo::new();
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.toml");
+    let found = "caf\u{fffd}.toml:1: note\n";
+    fs::write(repo.dir().join(name), "x = [1] # note\n").unwrap();
+    repo.commit();
+    assert_eq!(repo.run(&["list"]).stdout, found);
+    assert_eq!(repo.run(&["list", "--changed-since", "main"]).stdout, "");
+
+    fs::write(repo.dir().join(name), "y = [1] # note\n").unwrap();
+    assert_eq!(repo.run(&["list", "--changed-since", "main"]).stdout, found);
+
+    repo.git(&["rm", "-q", "--cached", "-r", "."]);
+    repo.git(&["commit", "-q", "-m", "commit"]);
+    assert_eq!(repo.run(&["list", "--changed-since", "main"]).stdout, found);
+}
+
+#[test]
+fn yaml_nested_too_deeply_does_not_stop_the_other_files() {
+    let repo = Repo::new();
+    repo.write("a.yml", "- ".repeat(400) + "a\n")
+        .write("b.yml", "x: [1] # note\n");
+    let run = repo.run(&["list"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            2,
+            "b.yml:1: note\n",
+            "comment-lint: a.yml: nested too deeply to read\n"
+        )
+    );
+}
+
+#[test]
 fn changed_since_rejects_an_unknown_revision() {
     let repo = Repo::new();
     repo.write("a.toml", "x = 1\n").commit();

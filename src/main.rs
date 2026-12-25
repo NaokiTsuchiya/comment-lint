@@ -9,6 +9,7 @@ mod run_state;
 mod tag;
 #[cfg(test)]
 mod tests;
+mod yaml;
 
 use std::collections::HashSet;
 use std::fs;
@@ -277,6 +278,14 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
                 continue;
             }
         };
+        if language == Language::Yaml && yaml::is_too_deep(&text) {
+            errors.push(ReadError::report(
+                &path,
+                ErrorKind::Read,
+                "nested too deeply to read",
+            ));
+            continue;
+        }
         let extraction = extract(&text, language);
         if extraction.syntax_error {
             errors.push(ReadError::report(
