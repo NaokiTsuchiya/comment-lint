@@ -58,7 +58,7 @@
           "minimum": 1
         },
         "kind": {
-          "description": "line: one or more line comments. block: /* */. doc: /** */ in PHP, JavaScript and TypeScript.",
+          "description": "line: one or more line comments. block: /* */. doc: /** */ in PHP, JavaScript and TypeScript, or a doc comment (///, //!, /** */, /*! */) in Rust.",
           "type": "string",
           "enum": [
             "line",
