@@ -9,7 +9,7 @@ use crate::language::Language;
 use crate::rules::{RULES, check};
 
 const DOCUMENT: &str = include_str!("../../tests/examples.md");
-const CONTENTS: &str = "<!-- UPDATE_EXAMPLES=1 cargo test examples writes this list and every line that starts with `- Line` -->\n";
+const CONTENTS: &str = "<!-- INSTA_UPDATE=always cargo test examples writes this list, the marks and the `- Line` lines -->\n";
 const RESULT: &str = "- Line ";
 const OK: &str = "✅";
 const NG: &str = "❌";
@@ -21,9 +21,10 @@ struct Block {
 
 struct Example {
     section: String,
-    mark: String,
+    heading: String,
     title: String,
     blocks: Vec<Block>,
+    results: Vec<String>,
 }
 
 impl Example {
@@ -41,7 +42,11 @@ impl Example {
         }
     }
 
-    fn results(&self) -> Vec<String> {
+    fn mark(&self) -> &'static str {
+        if self.results.is_empty() { OK } else { NG }
+    }
+
+    fn check(&self) -> Vec<String> {
         let (code, language) = self.code();
         let settings = Config::parse(self.config()).unwrap().compile().unwrap();
         let extraction = extract(&code.text, language);
@@ -67,12 +72,16 @@ fn examples() -> Vec<Example> {
         if let Some(name) = line.strip_prefix("## ") {
             section = name;
         } else if let Some(heading) = line.strip_prefix("### ") {
-            let (mark, title) = heading.split_once(' ').expect(heading);
             examples.push(Example {
                 section: section.to_string(),
-                mark: mark.to_string(),
-                title: title.to_string(),
+                heading: heading.to_string(),
+                title: heading
+                    .trim_start_matches(OK)
+                    .trim_start_matches(NG)
+                    .trim_start()
+                    .to_string(),
                 blocks: Vec::new(),
+                results: Vec::new(),
             });
         } else if let Some(extension) = line.strip_prefix("```") {
             let code: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
@@ -81,6 +90,9 @@ fn examples() -> Vec<Example> {
                 text: code.join("\n") + "\n",
             });
         }
+    }
+    for example in &mut examples {
+        example.results = example.check();
     }
     examples
 }
@@ -103,7 +115,7 @@ fn contents(examples: &[Example]) -> String {
             section = &example.section;
             write!(contents, "\n**{section}**\n\n").unwrap();
         }
-        let (mark, title) = (&example.mark, &example.title);
+        let (mark, title) = (example.mark(), &example.title);
         let anchor = anchor(&format!("{mark} {title}"));
         writeln!(contents, "- {mark} [{title}](#{anchor})").unwrap();
         assert!(anchors.insert(anchor), "two examples are named {title}");
@@ -118,10 +130,10 @@ fn generated() -> String {
     let mut document = format!("{intro}{CONTENTS}{}", contents(&examples));
     let mut parts = format!("\n## {body}");
     for example in &examples {
-        let heading = format!("\n### {} {}\n", example.mark, example.title);
+        let heading = format!("\n### {}\n", example.heading);
         let (before, after) = parts.split_once(&heading).unwrap();
         document.push_str(before);
-        document.push_str(&heading);
+        document.push_str(&format!("\n### {} {}\n", example.mark(), example.title));
         let mut after = after.to_string();
         for _ in &example.blocks {
             let (_, start) = after.split_once("```").unwrap();
@@ -130,9 +142,8 @@ fn generated() -> String {
             document.push_str(&after[..after.len() - end.len()]);
             after = end;
         }
-        let results = example.results();
-        if !results.is_empty() {
-            document.push_str(&format!("\n{}\n", results.join("\n")));
+        if !example.results.is_empty() {
+            document.push_str(&format!("\n{}\n", example.results.join("\n")));
         }
         let written = after
             .strip_prefix('\n')
@@ -149,25 +160,17 @@ fn generated() -> String {
 #[test]
 fn document_is_what_the_examples_generate() {
     let generated = generated();
-    if env::var_os("UPDATE_EXAMPLES").is_some() {
+    if env::var("INSTA_UPDATE").is_ok_and(|value| value == "always") {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples.md");
         fs::write(path, generated).unwrap();
         return;
     }
-    let hint = "run `UPDATE_EXAMPLES=1 cargo test examples` and read the diff of tests/examples.md";
+    let hint =
+        "run `INSTA_UPDATE=always cargo test examples` and read the diff of tests/examples.md";
     for (written, generated) in DOCUMENT.lines().zip(generated.lines()) {
         assert_eq!(written, generated, "{hint}");
     }
     assert_eq!(DOCUMENT, generated, "{hint}");
-}
-
-#[test]
-fn marks_say_whether_an_example_is_reported() {
-    for example in examples() {
-        let results = example.results();
-        let mark = if results.is_empty() { OK } else { NG };
-        assert_eq!(example.mark, mark, "{}: {results:?}", example.title);
-    }
 }
 
 #[test]
@@ -178,7 +181,7 @@ fn every_language_and_rule_has_examples() {
             assert!(
                 examples
                     .iter()
-                    .any(|example| example.mark == mark && example.code().1 == language),
+                    .any(|example| example.mark() == mark && example.code().1 == language),
                 "add a {mark} example in {language:?} to tests/examples.md, and one of each for its doc comments if it has them"
             );
         }
@@ -188,7 +191,7 @@ fn every_language_and_rule_has_examples() {
         assert!(
             examples
                 .iter()
-                .flat_map(Example::results)
+                .flat_map(|example| &example.results)
                 .any(|result| result.ends_with(&reported)),
             "add an example that {} reports to tests/examples.md",
             rule.id

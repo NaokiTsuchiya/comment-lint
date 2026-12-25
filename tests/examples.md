@@ -2,9 +2,9 @@
 
 ❌ is a violation, ✅ is fine. Without a config above the code, the defaults apply.
 
-The lines below the code are generated from what `check` reports, and `cargo test` fails when they or the marks differ from it.
+The marks and the lines below the code are generated from what `check` reports, and `cargo test` fails when the tool reports anything else.
 
-<!-- UPDATE_EXAMPLES=1 cargo test examples writes this list and every line that starts with `- Line` -->
+<!-- INSTA_UPDATE=always cargo test examples writes this list, the marks and the `- Line` lines -->
 
 **Doc comments in PHP**
 
