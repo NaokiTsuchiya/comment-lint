@@ -61,12 +61,8 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "One pull request for mise and the tools it installs.",
+      "description": "One pull request for the tools that mise installs. mise itself stays out: Renovate passes every update of .mise.toml in a branch to mise lock, which only knows the tools.",
       "matchManagers": ["mise"],
-      "groupName": "mise tools"
-    },
-    {
-      "matchPackageNames": ["jdx/mise"],
       "groupName": "mise tools"
     },
     {
