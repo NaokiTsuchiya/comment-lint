@@ -40,7 +40,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: DOCBLOCK,
         summary: "Docblocks may hold allowed tags only, not descriptions.",
-        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape) belong to that tag, and a line that is a tool directive is left out. In Rust, reports every doc comment (///, //!, /** */ and /*! */): they have no tags.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list), no-description (tags that may hold a type and a name only: param, param-out, return, returns, var, throws, type, prop, property, property-read, property-write, or one of them after phpstan-, psalm- or phan-, except type).",
+        detail: "Reports a /** */ comment that has a line of prose or a tag outside the allowed list. Lines that continue an open bracket of a tag (a multi-line array shape), and lines indented further than the tag, belong to that tag, and a line that is a tool directive is left out. In Rust, reports every doc comment (///, //!, /** */ and /*! */): they have no tags.\n\nOptions: enabled, message, tags (names without the @; a trailing * matches any suffix; replaces the default list), no-description (tags that may hold a type and a name only: param, param-out, return, returns, var, throws, type, prop, property, property-read, property-write, or one of them after phpstan-, psalm- or phan-, except type).",
     },
     RuleInfo {
         id: FILE_HEADER,
@@ -77,7 +77,7 @@ pub fn check(
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
     for comment in comments {
-        inspect(comment, language, settings, &mut violations);
+        inspect(source, comment, language, settings, &mut violations);
     }
     inspect_runs(source, language, comments, settings, &mut violations);
     violations.sort_by_key(|violation| (violation.line, violation.column));
@@ -99,6 +99,7 @@ fn message(custom: &Option<String>, default: impl FnOnce() -> String) -> String 
 }
 
 fn inspect(
+    source: &str,
     comment: &Comment,
     language: Language,
     settings: &Settings,
@@ -111,7 +112,9 @@ fn inspect(
     {
         violations.push(violation(comment, FORBIDDEN_PATTERN, found));
     }
-    if settings.directives.is_match(&comment.text) {
+    let has_tags =
+        comment.kind == Kind::Doc && language != Language::Rust && comment.text.starts_with('@');
+    if !has_tags && settings.directives.is_match(&comment.text) {
         return;
     }
     let found = match comment.kind {
@@ -130,7 +133,12 @@ fn inspect(
                 Language::Rust => Some(message(&rule.message, || {
                     "doc comments are not allowed".to_string()
                 })),
-                _ => docblock(&comment.text, language, &settings.directives, rule),
+                _ => docblock(
+                    &source[comment.span.clone()],
+                    language,
+                    &settings.directives,
+                    rule,
+                ),
             })
             .map(|found| (DOCBLOCK, found)),
         Kind::Line | Kind::Block if comment.trailing => settings
@@ -165,12 +173,12 @@ fn forbidden(comment: &Comment, rule: &ForbiddenPattern) -> Option<String> {
 }
 
 fn docblock(
-    text: &str,
+    raw: &str,
     language: Language,
     directives: &Directives,
     rule: &Docblock,
 ) -> Option<String> {
-    for entry in entries(text) {
+    for entry in tag::entries(raw) {
         if directives.is_match(&entry) {
             continue;
         }
@@ -194,23 +202,6 @@ fn docblock(
         }
     }
     None
-}
-
-fn entries(text: &str) -> Vec<String> {
-    let mut entries: Vec<String> = Vec::new();
-    let mut depth = 0;
-    for line in text.lines().map(str::trim) {
-        match entries.last_mut() {
-            Some(entry) if depth > 0 => {
-                entry.push('\n');
-                entry.push_str(line);
-            }
-            _ if line.is_empty() => continue,
-            _ => entries.push(line.to_string()),
-        }
-        depth = (depth + tag::bracket_balance(line)).max(0);
-    }
-    entries
 }
 
 fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {

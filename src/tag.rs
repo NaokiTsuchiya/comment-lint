@@ -11,6 +11,67 @@ const NAMED: [&str; 6] = [
 const UNNAMED: [&str; 4] = ["return", "returns", "var", "throws"];
 const VENDORS: [&str; 3] = ["phpstan-", "psalm-", "phan-"];
 
+struct Line<'a> {
+    indent: usize,
+    text: &'a str,
+}
+
+pub fn entries(raw: &str) -> Vec<String> {
+    let body = raw.split_once("/*").map_or(raw, |(_, body)| body);
+    let body = body.rsplit_once("*/").map_or(body, |(body, _)| body);
+    let lines: Vec<Line> = body
+        .lines()
+        .map(|line| {
+            let line = line.trim_start().strip_prefix('*').unwrap_or(line);
+            let text = line.trim_start();
+            Line {
+                indent: line.len() - text.len(),
+                text: text.trim_end(),
+            }
+        })
+        .collect();
+
+    let mut entries = Vec::new();
+    let mut rest = lines.as_slice();
+    while let Some(first) = rest.first() {
+        if first.text.is_empty() {
+            rest = &rest[1..];
+            continue;
+        }
+        let mut count = bracketed(rest);
+        while rest
+            .get(count)
+            .is_some_and(|line| line.indent > first.indent && !is_start(line.text))
+        {
+            count += bracketed(&rest[count..]);
+        }
+        let (entry, after) = rest.split_at(count);
+        let texts: Vec<&str> = entry.iter().map(|line| line.text).collect();
+        entries.push(texts.join("\n"));
+        rest = after;
+    }
+    entries
+}
+
+fn is_start(text: &str) -> bool {
+    text.is_empty() || text.starts_with('@')
+}
+
+// a bracket that never closes is prose, as in `a < b`: it must not take the next lines
+fn bracketed(lines: &[Line]) -> usize {
+    let mut depth = 0;
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 && line.text.starts_with('@') {
+            break;
+        }
+        depth = (depth + bracket_balance(line.text)).max(0);
+        if depth == 0 {
+            return index + 1;
+        }
+    }
+    1
+}
+
 pub fn name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("{@").or_else(|| line.strip_prefix('@'))?;
     let end = rest

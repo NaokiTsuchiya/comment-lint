@@ -12,12 +12,15 @@
 - ✅ [PHP: a few words after a tag](#-php-a-few-words-after-a-tag)
 - ❌ [PHP: a few words after a tag that the config keeps bare](#-php-a-few-words-after-a-tag-that-the-config-keeps-bare)
 - ✅ [PHP: bare tags, and words after the others](#-php-bare-tags-and-words-after-the-others)
-- ❌ [PHP: the text of a tag goes on to the next line](#-php-the-text-of-a-tag-goes-on-to-the-next-line)
+- ✅ [PHP: the text of a tag goes on, indented](#-php-the-text-of-a-tag-goes-on-indented)
+- ❌ [PHP: the text of a tag goes on, not indented](#-php-the-text-of-a-tag-goes-on-not-indented)
 - ❌ [PHP: a tag outside the list](#-php-a-tag-outside-the-list)
+- ✅ [PHP: tags of PHPUnit](#-php-tags-of-phpunit)
 - ✅ [PHP: a tag added to the list](#-php-a-tag-added-to-the-list)
 - ✅ [PHP: `@inheritDoc`](#-php-inheritdoc)
 - ✅ [PHP: tags of Psalm and PHPStan](#-php-tags-of-psalm-and-phpstan)
 - ✅ [PHP: code that coverage leaves out](#-php-code-that-coverage-leaves-out)
+- ❌ [PHP: a description below `@codeCoverageIgnore`](#-php-a-description-below-codecoverageignore)
 - ❌ [PHP: `@var` in a comment with one star](#-php-var-in-a-comment-with-one-star)
 
 **Doc comments in JavaScript and TypeScript**
@@ -180,9 +183,9 @@ no-description = ["param", "return"]
 function format(array $rates): string {}
 ```
 
-### ❌ PHP: the text of a tag goes on to the next line
+### ✅ PHP: the text of a tag goes on, indented
 
-A line that does not start with a tag is a description, unless a bracket of the tag is still open.
+A line that is indented further than the tag belongs to it.
 
 ```php
 <?php
@@ -190,6 +193,18 @@ A line that does not start with a tag is a description, unless a bracket of the 
 /**
  * @param int $cents the price in cents,
  *     never negative
+ */
+function format(int $cents): string {}
+```
+
+### ❌ PHP: the text of a tag goes on, not indented
+
+```php
+<?php
+
+/**
+ * @param int $cents the price in cents,
+ * never negative
  */
 function format(int $cents): string {}
 ```
@@ -202,19 +217,30 @@ function format(int $cents): string {}
 <?php
 
 /** @see Money */
-final class PriceTest extends TestCase
-{
-    /** @test */
-    public function formats(): void {}
+final class Price {}
 
-    /** @dataProvider prices */
-    public function testFormat(int $cents): void {}
-}
+/** @author Someone */
+final class Money {}
 ```
 
 - Line 3: docblock tag @see is not in the allowed tags (`docblock`)
-- Line 6: docblock tag @test is not in the allowed tags (`docblock`)
-- Line 9: docblock tag @dataProvider is not in the allowed tags (`docblock`)
+- Line 6: docblock tag @author is not in the allowed tags (`docblock`)
+
+### ✅ PHP: tags of PHPUnit
+
+```php
+<?php
+
+/** @covers Price */
+final class PriceTest extends TestCase
+{
+    /**
+     * @test
+     * @dataProvider prices
+     */
+    public function formats(int $cents): void {}
+}
+```
 
 ### ✅ PHP: a tag added to the list
 
@@ -289,6 +315,21 @@ if ($debug) {
 // @codeCoverageIgnoreEnd
 exit(1); // @codeCoverageIgnore
 ```
+
+### ❌ PHP: a description below `@codeCoverageIgnore`
+
+```php
+<?php
+
+/**
+ * @codeCoverageIgnore
+ *
+ * Prints a price.
+ */
+function dump(int $cents): void {}
+```
+
+- Line 3: docblocks may hold tags only, not descriptions (`docblock`)
 
 ### ❌ PHP: `@var` in a comment with one star
 

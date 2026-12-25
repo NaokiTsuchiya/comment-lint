@@ -711,9 +711,58 @@ fn directives_in_a_docblock_pass_in_any_order() {
     for text in [
         " * @param int $a\n * @codeCoverageIgnore\n * prose",
         " * prose\n * @codeCoverageIgnore",
+        " * @codeCoverageIgnore\n * prose",
+        " * @codeCoverageIgnore\n *\n *   prose",
     ] {
         assert!(!passes(text), "{text}");
     }
+}
+
+#[test]
+fn docblock_directives_without_a_tag_cover_the_whole_comment() {
+    let config = "[directives]\nextra = ['^Copyright ']\n";
+    let source = "<?php\n/**\n * Copyright 2026 A\n * All rights reserved.\n */\nf();\n";
+    assert_eq!(found_with(config, source, Language::Php), []);
+    let source = "/// noqa\nfn f() {}\n";
+    assert_eq!(found_with("", source, Language::Rust), []);
+}
+
+#[test]
+fn a_tag_takes_the_lines_indented_further() {
+    let php = |text: &str| {
+        let source = format!("<?php\n/**{text}\n */\nfunction f() {{}}\n");
+        found_with("", &source, Language::Php)
+    };
+    for text in [
+        "\n * @param int $a the price\n *     in cents,\n *   rounded",
+        "\n * @param int $a the price\n *     (in\n * cents)\n *     rounded",
+        "\n * @param array{\n *\n * a: int,\n * } $a\n * @return int",
+        "\n   @param int $a the price\n     in cents",
+        " @param int $a the price\n *     in cents",
+        "\n * @return int\n *     @throws A",
+    ] {
+        assert_eq!(php(text), [], "{text}");
+    }
+    for text in [
+        "\n * @param int $a the price\n * in cents",
+        "\n *   @param int $a the price\n * in cents",
+        "\n * @param int $a the price\n *\n *     in cents",
+        "\n * @param int $a the price\n *     in cents\n * rounded",
+        "\n * @param int $a when a < b\n * prose",
+        "\n * @return int :(\n *\n * prose",
+        "\n * @param int $a when a < b\n * @author a > b",
+        "\n * @return int\n *     @author a",
+    ] {
+        assert_eq!(php(text), [(2, "docblock")], "{text}");
+    }
+    assert_eq!(
+        found_with(
+            "[rules.docblock]\nno-description = ['param']\n",
+            "/**\n * @param a\n *   the price\n */\nf();\n",
+            Language::JavaScript
+        ),
+        [(1, "docblock")]
+    );
 }
 
 #[test]
