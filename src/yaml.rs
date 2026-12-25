@@ -16,19 +16,14 @@ pub fn is_too_deep(source: &str) -> bool {
 }
 
 fn columns(line: &str) -> impl Iterator<Item = usize> + '_ {
-    let mut rest = line.trim_start_matches([' ', '\t']);
-    std::iter::from_fn(move || {
-        if rest.is_empty() || rest.starts_with('#') {
-            return None;
-        }
-        let column = line.len() - rest.len();
-        rest = rest
-            .strip_prefix(['-', '?', ':'])
-            .filter(|after| after.starts_with([' ', '\t']))
-            .unwrap_or_default()
-            .trim_start_matches([' ', '\t']);
-        Some(column)
+    let blank = [' ', '\t'];
+    std::iter::successors(Some(line.trim_start_matches(blank)), move |rest| {
+        rest.strip_prefix(['-', '?', ':'])
+            .filter(|after| after.starts_with(blank))
+            .map(|after| after.trim_start_matches(blank))
     })
+    .take_while(|rest| !rest.is_empty() && !rest.starts_with('#'))
+    .map(|rest| line.len() - rest.len())
 }
 
 #[cfg(test)]
@@ -67,6 +62,10 @@ mod tests {
         assert!(!is_too_deep(&sibling.repeat(3)));
         for line in ["- - - # ", "a - - ", "--- --- ", "-a "] {
             assert!(!is_too_deep(&format!("{line}{}", "- ".repeat(200))));
+        }
+        for line in ["", "# a"] {
+            let lines = (0..200).map(|indent| format!("{}{line}\n", " ".repeat(indent)));
+            assert!(!is_too_deep(&lines.collect::<String>()));
         }
         for line in ["? ", ": ", "-\t"] {
             assert!(is_too_deep(&(line.repeat(200) + "a")));

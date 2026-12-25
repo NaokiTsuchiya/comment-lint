@@ -54,14 +54,12 @@ fn nul_separated(output: &[u8]) -> impl Iterator<Item = PathBuf> + '_ {
         .map(path_from_bytes)
 }
 
-#[cfg(unix)]
 fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-    <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).into()
-}
-
-#[cfg(not(unix))]
-fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-    text(bytes).into()
+    #[cfg(unix)]
+    let name = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes);
+    #[cfg(not(unix))]
+    let name = text(bytes);
+    name.into()
 }
 
 #[derive(Debug)]
