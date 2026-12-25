@@ -29,6 +29,11 @@ $ comment-lint check lib/gen
 lib/gen/a.ts:1:6: block comments are not allowed [block-comment]
 [stderr] comment-lint: 1 violation(s)
 [exit 1]
+```
+
+With `--config`, they are relative to the root of the repository, so `lib/gen` is not switched off:
+
+```console
 lib$ comment-lint check --config .comment-lint.toml ..
 ../a.ts:1:6: block comments are not allowed [block-comment]
 ../app/a.ts:1:6: block comments are not allowed [block-comment]

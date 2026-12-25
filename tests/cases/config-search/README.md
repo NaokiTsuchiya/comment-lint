@@ -31,7 +31,7 @@ a.ts:2:1: comments are limited to 2 lines [max-lines]
 [exit 1]
 ```
 
-The same holds for a config that `--config` names:
+The patterns of a config that `--config` names are relative to the root of the repository, so the one in `app` now excludes `gen`:
 
 ```console
 app/pkg$ comment-lint check --config ../.comment-lint.toml ../..
