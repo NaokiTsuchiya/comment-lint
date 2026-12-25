@@ -226,7 +226,7 @@ gh actions-lock --no-narrow
 ```
 
 - `src/tests/properties.rs` holds property tests with a fixed seed.
-- A pull request fails on a mutant in the lines it changes that no test catches. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
+- A pull request fails on a mutant in the lines it changes that no test catches. Snapshots, property tests and the tests of every short input do not count: `.cargo/mutants.toml` leaves them out. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
 - [`docs/invariants.md`](docs/invariants.md) explains what must stay true whatever the input is. The `proofs.rs` files prove the part behind `--changed-since` and the grouping of comments into runs with [Kani](https://model-checking.github.io/kani/). To run the proofs, install it with `cargo install --locked kani-verifier` and `cargo kani setup`.
 - `tests/corpus` holds one sample file per language, and `tests/snapshots` what `check` and `list` report for each. When a change is meant to alter them, run `INSTA_UPDATE=always cargo test --test cli corpus` and read the diff of the snapshots.
 - `tests/examples.md` is a page to read and a snapshot at once. Write the title, the reason and the code of an example, and run `INSTA_UPDATE=always cargo test examples` to generate the rest. A test fails when the tool reports anything else than the page says, so read the diff after an update. A new language or rule needs an example there. In an example with two code blocks, the first is the config.

@@ -195,6 +195,8 @@ fn rust_doc_comments_are_docblocks_without_tags() {
         found(source, Language::Rust),
         [docblock(1), docblock(3), docblock(8), docblock(11)]
     );
+    let allowed_in_php = "/** @param x */\nfn f() {}\n";
+    assert_eq!(found(allowed_in_php, Language::Rust), [docblock(1)]);
     assert_eq!(
         found_with(
             "[rules.docblock]\nenabled = false\n",
