@@ -8,7 +8,7 @@ use serde::Serialize;
 use tree_sitter::{Node, Parser};
 
 use crate::dockerfile;
-use crate::language::Language;
+use crate::language::{Docs, Language, Reader};
 use crate::script;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -74,11 +74,10 @@ static SCRIPT_METADATA_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^# /// [a-zA-Z0-9-]+$").expect("the pattern is valid"));
 
 pub fn extract(source: &str, language: Language) -> Extraction {
-    let Some(grammar) = language.grammar() else {
-        return match language {
-            Language::Dockerfile => dockerfile::extract(source),
-            _ => script::extract(source, language),
-        };
+    let grammar = match language.reader() {
+        Reader::Grammar(grammar) => grammar,
+        Reader::Script => return script::extract(source, language),
+        Reader::Dockerfile => return dockerfile::extract(source),
     };
     let mut parser = Parser::new();
     parser
@@ -140,9 +139,7 @@ fn is_string_content(node: Node) -> bool {
 }
 
 fn is_shebang(source: &str, node: Node, language: Language) -> bool {
-    matches!(language, Language::Shell | Language::Python)
-        && node.start_byte() == 0
-        && source.starts_with("#!")
+    language.reads_shebang_as_comment() && node.start_byte() == 0 && source.starts_with("#!")
 }
 
 fn join_groups(comments: &[Comment], group: impl Fn(&[Comment]) -> usize) -> Vec<Comment> {
@@ -236,18 +233,12 @@ fn follows_literal(
     false
 }
 
-fn has_docblocks(language: Language) -> bool {
-    matches!(
-        language,
-        Language::Php | Language::TypeScript | Language::Tsx | Language::JavaScript
-    )
-}
-
 fn is_doc_block(body: &str, language: Language) -> bool {
-    if language == Language::Rust {
-        return body.starts_with('!') || body.starts_with('*') && !body.starts_with("**");
+    match language.docs() {
+        Docs::Tagged => body.starts_with('*'),
+        Docs::Rust => body.starts_with('!') || body.starts_with('*') && !body.starts_with("**"),
+        Docs::None => false,
     }
-    body.starts_with('*') && has_docblocks(language)
 }
 
 fn rust_doc_line(raw: &str) -> Option<&str> {
@@ -277,7 +268,7 @@ pub(crate) fn classify(raw: &str, language: Language) -> (Kind, String) {
             .collect();
         return (kind, lines.join("\n").trim().to_string());
     }
-    if let Some(body) = rust_doc_line(raw).filter(|_| language == Language::Rust) {
+    if let Some(body) = rust_doc_line(raw).filter(|_| language.docs() == Docs::Rust) {
         return (Kind::Doc, body.trim().to_string());
     }
     let body = if let Some(body) = raw.strip_prefix("<!--") {

@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::config::{Docblock, ForbiddenPattern, Settings, TrailingNote};
 use crate::directive::Directives;
 use crate::extract::{Comment, Kind};
-use crate::language::Language;
+use crate::language::{Docs, Language};
 use crate::run_state::{End, Input, State};
 
 #[cfg(test)]
@@ -116,8 +116,9 @@ fn inspect(
     {
         violations.push(violation(comment, FORBIDDEN_PATTERN, found));
     }
-    let has_tags =
-        comment.kind == Kind::Doc && language != Language::Rust && comment.text.starts_with('@');
+    let has_tags = comment.kind == Kind::Doc
+        && language.docs() == Docs::Tagged
+        && comment.text.starts_with('@');
     if !has_tags && settings.directives.is_match(&comment.text) {
         return;
     }
@@ -133,11 +134,11 @@ fn inspect(
         Kind::Doc => settings
             .docblock
             .as_ref()
-            .and_then(|rule| match language {
-                Language::Rust => Some(message(&rule.message, || {
+            .and_then(|rule| match language.docs() {
+                Docs::Rust => Some(message(&rule.message, || {
                     "doc comments are not allowed".to_string()
                 })),
-                _ => docblock(
+                Docs::Tagged | Docs::None => docblock(
                     &source[comment.span.clone()],
                     language,
                     &settings.directives,
@@ -346,7 +347,7 @@ pub fn runs<'a>(
             }
         } else if line.trim().is_empty() {
             read(Input::Blank, None);
-        } else if is_preamble(language, index, line) {
+        } else if language.is_preamble(index, line) {
             read(Input::Opening, None);
         } else {
             read(Input::Code, None);
@@ -381,20 +382,6 @@ fn without_comments(source: &str, comments: &[Comment]) -> String {
     }
     code.push_str(&source[end..]);
     code
-}
-
-fn is_preamble(language: Language, index: usize, line: &str) -> bool {
-    match language {
-        Language::Php => line.trim() == "<?php",
-        Language::TypeScript
-        | Language::Tsx
-        | Language::JavaScript
-        | Language::Python
-        | Language::Shell => index == 0 && line.starts_with("#!"),
-        Language::Rust => index == 0 && line.starts_with("#!") && !line.starts_with("#!["),
-        Language::Yaml => line.trim() == "---",
-        Language::Hcl | Language::Toml | Language::Dockerfile => false,
-    }
 }
 
 fn group_violation(
