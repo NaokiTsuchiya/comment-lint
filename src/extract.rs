@@ -9,6 +9,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::dockerfile;
 use crate::language::Language;
+use crate::script;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,7 +62,7 @@ pub struct Extraction {
     pub syntax_error: bool,
 }
 
-const COMMENT_KINDS: [&str; 4] = ["comment", "html_comment", "line_comment", "block_comment"];
+const COMMENT_KINDS: [&str; 3] = ["comment", "line_comment", "block_comment"];
 const STRING_KINDS: [&str; 2] = ["heredoc", "nowdoc"];
 
 static YAML_DATE: LazyLock<Regex> = LazyLock::new(|| {
@@ -74,7 +75,10 @@ static SCRIPT_METADATA_START: LazyLock<Regex> =
 
 pub fn extract(source: &str, language: Language) -> Extraction {
     let Some(grammar) = language.grammar() else {
-        return dockerfile::extract(source);
+        return match language {
+            Language::Dockerfile => dockerfile::extract(source),
+            _ => script::extract(source, language),
+        };
     };
     let mut parser = Parser::new();
     parser
@@ -186,38 +190,23 @@ fn script_metadata_lines(source: &str, comments: &[Comment]) -> usize {
         .map_or(0, |(index, _)| index + 1)
 }
 
-fn jsx_braces(node: Node) -> Option<Node> {
-    let braces = node
-        .parent()
-        .filter(|parent| parent.kind() == "jsx_expression")?;
-    let is_child = braces.parent()?.kind() == "jsx_element";
-    let only_comments = braces
-        .named_children(&mut braces.walk())
-        .all(|child| COMMENT_KINDS.contains(&child.kind()));
-    (is_child && only_comments).then_some(braces)
-}
-
 fn comment(source: &str, node: Node, root: Node, language: Language, literals: &[&str]) -> Comment {
     let raw = source[node.byte_range()].trim_end();
     let start = node.start_position();
     let line_start = node.start_byte() - start.column;
     let code = &source[line_start..node.start_byte()];
     let (kind, text) = classify(raw, language);
-    let braces = jsx_braces(node).filter(|_| kind == Kind::Block);
-    let before = code.trim();
     Comment {
         line: start.row + 1,
         end_line: start.row + 1 + raw.matches('\n').count(),
         column: code.chars().count() + 1,
         kind,
-        trailing: !(before.is_empty() || braces.is_some() && before == "{"),
+        trailing: !code.trim().is_empty(),
         code: code.to_string(),
         text,
         after_literal: follows_literal(source, code, line_start, root, language, literals),
-        jsx_child: braces.is_some(),
-        span: braces.map_or(node.start_byte()..node.start_byte() + raw.len(), |braces| {
-            braces.byte_range()
-        }),
+        jsx_child: false,
+        span: node.start_byte()..node.start_byte() + raw.len(),
     }
 }
 
@@ -237,7 +226,7 @@ fn follows_literal(
     let mut node = root.descendant_for_byte_range(end - last.len_utf8(), end);
     while let Some(current) = node.filter(|current| current.end_byte() == end) {
         if current.is_named() && literals.contains(&current.kind()) {
-            return !is_tagged(current);
+            return true;
         }
         if language == Language::Yaml && YAML_DATE.is_match(&source[current.byte_range()]) {
             return true;
@@ -245,13 +234,6 @@ fn follows_literal(
         node = current.parent();
     }
     false
-}
-
-fn is_tagged(literal: Node) -> bool {
-    literal.kind() == "template_string"
-        && literal
-            .parent()
-            .is_some_and(|parent| parent.kind() == "call_expression")
 }
 
 fn has_docblocks(language: Language) -> bool {
@@ -275,7 +257,7 @@ fn rust_doc_line(raw: &str) -> Option<&str> {
     })
 }
 
-fn classify(raw: &str, language: Language) -> (Kind, String) {
+pub(crate) fn classify(raw: &str, language: Language) -> (Kind, String) {
     if let Some(body) = raw.strip_prefix("/*") {
         let body = body.strip_suffix("*/").unwrap_or(body);
         let kind = if is_doc_block(body, language) {

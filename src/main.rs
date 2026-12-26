@@ -6,6 +6,7 @@ mod git;
 mod language;
 mod rules;
 mod run_state;
+mod script;
 mod tag;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ use crate::extract::{Comment, extract, unread_lines};
 use crate::git::{Added, Lines, Location};
 use crate::language::Language;
 use crate::rules::{RULES, Violation};
+use crate::script::STACK_SIZE;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -376,11 +378,14 @@ fn in_parallel<T: Sync, R: Send + Sync>(items: &[T], work: impl Fn(&T) -> R + Sy
     let take = || slots.get(next.fetch_add(1, Ordering::Relaxed));
     thread::scope(|scope| {
         for _ in 0..threads.min(slots.len()) {
-            scope.spawn(|| {
-                while let Some((item, result)) = take() {
-                    let _ = result.set(work(item));
-                }
-            });
+            thread::Builder::new()
+                .stack_size(STACK_SIZE)
+                .spawn_scoped(scope, || {
+                    while let Some((item, result)) = take() {
+                        let _ = result.set(work(item));
+                    }
+                })
+                .expect("the system can start a thread");
         }
     });
     slots

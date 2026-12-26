@@ -586,6 +586,82 @@ fn dockerfile_reports_position_and_span() {
 }
 
 #[test]
+fn html_comments_after_code_in_scripts() {
+    let expected = [trailing(1, "a")];
+    assert_eq!(found("x <!-- a\n", Language::JavaScript), expected);
+}
+
+#[test]
+fn scripts_in_new_or_unusual_syntax_have_no_syntax_error() {
+    for source in [
+        "export type A = import(\"react\").Ref<string>;\n",
+        "export default function (): { a: number };\n",
+        "interface A<in out T> { a: T }\n",
+        "return 1;\n",
+        "await a;\nimport b from \"b\";\n",
+    ] {
+        assert!(
+            !extract(source, Language::TypeScript).syntax_error,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn scripts_with_a_syntax_error_keep_the_comments_before_it() {
+    let extraction = extract("// a\nx = = 1; // b\n", Language::JavaScript);
+    assert!(extraction.syntax_error);
+    assert_eq!(extraction.comments[0].text, "a");
+}
+
+#[test]
+fn script_comments_know_the_literal_before_them() {
+    for (code, expected) in [
+        ("a = 'b'", true),
+        ("a = 1", true),
+        ("a = 1n;", true),
+        ("a = `b`;", true),
+        ("a = `b${'c'}`;", true),
+        ("type A = `b${string}`;", true),
+        ("a = b`c`;", false),
+        ("a = 1 + b;", false),
+        ("a = /1/;", false),
+        ("", false),
+    ] {
+        let extraction = extract(&format!("{code} // c\n"), Language::TypeScript);
+        let after_literal: Vec<bool> = extraction
+            .comments
+            .iter()
+            .map(|comment| comment.after_literal)
+            .collect();
+        assert_eq!(after_literal, [expected], "{code}");
+    }
+    for source in [
+        "a = [\n1, // c\n];\n",
+        "a = `${\n'b' // c\n}`;\n",
+        "a = b`${\n'b' // c\n}`;\n",
+        "a = b(\n'b' // c\n)`d`;\n",
+        "type A = `${\n'b' // c\n}`;\n",
+    ] {
+        let extraction = extract(source, Language::TypeScript);
+        assert!(extraction.comments[0].after_literal, "{source}");
+    }
+}
+
+#[test]
+fn only_the_comments_inside_jsx_braces_belong_to_them() {
+    let source = "a = <b>{/* c */}</b> as C; /* d */\n";
+    let extraction = extract(source, Language::Tsx);
+    assert!(!extraction.syntax_error);
+    let found: Vec<(&str, bool)> = extraction
+        .comments
+        .iter()
+        .map(|comment| (&source[comment.span.clone()], comment.jsx_child))
+        .collect();
+    assert_eq!(found, [("{/* c */}", true), ("/* d */", false)]);
+}
+
+#[test]
 fn reports_position_and_code_before_the_comment() {
     let source = "a = 1\n  値 = \"x\" # 注記\n";
     let extraction = extract(source, Language::Toml);

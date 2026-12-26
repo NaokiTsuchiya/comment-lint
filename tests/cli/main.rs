@@ -479,6 +479,18 @@ fn yaml_nested_too_deeply_does_not_stop_the_other_files() {
 }
 
 #[test]
+fn a_deeply_nested_script_does_not_stop_the_process() {
+    let repo = Repo::new();
+    let (open, close) = ("{".repeat(10_000), "}".repeat(10_000));
+    repo.write("a.js", format!("// before\n{open}{close}\n// after\n"));
+    let run = repo.run(&["list"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "a.js:1: before\na.js:3: after\n", "")
+    );
+}
+
+#[test]
 fn changed_since_fails_only_for_unread_comments_on_added_lines() {
     let repo = Repo::new();
     repo.write("a.sh", "x=1\necho \"never closed\n# old\n")

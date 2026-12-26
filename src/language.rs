@@ -16,12 +16,6 @@ pub enum Language {
 }
 
 const DOCKERFILE_NAMES: [&str; 2] = ["Dockerfile", "Containerfile"];
-const SCRIPT_LITERALS: [&str; 4] = [
-    "string",
-    "template_string",
-    "template_literal_type",
-    "number",
-];
 
 pub(crate) struct Grammar {
     pub(crate) language: tree_sitter::Language,
@@ -91,15 +85,6 @@ impl Language {
                 tree_sitter_php::LANGUAGE_PHP.into(),
                 &["string", "encapsed_string", "integer", "float"],
             ),
-            Self::TypeScript => (
-                tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-                &SCRIPT_LITERALS,
-            ),
-            Self::Tsx => (
-                tree_sitter_typescript::LANGUAGE_TSX.into(),
-                &SCRIPT_LITERALS,
-            ),
-            Self::JavaScript => (tree_sitter_javascript::LANGUAGE.into(), &SCRIPT_LITERALS),
             Self::Python => (
                 tree_sitter_python::LANGUAGE.into(),
                 &["string", "concatenated_string", "integer", "float"],
@@ -143,7 +128,7 @@ impl Language {
                 tree_sitter_bash::LANGUAGE.into(),
                 &["string", "raw_string", "ansi_c_string", "number"],
             ),
-            Self::Dockerfile => return None,
+            Self::TypeScript | Self::Tsx | Self::JavaScript | Self::Dockerfile => return None,
         };
         Some(Grammar { language, literals })
     }
