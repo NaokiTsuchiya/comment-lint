@@ -22,6 +22,19 @@ pub(crate) struct Grammar {
     pub(crate) literals: &'static [&'static str],
 }
 
+pub(crate) enum Reader {
+    Grammar(Grammar),
+    Script,
+    Dockerfile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Docs {
+    Tagged,
+    Rust,
+    None,
+}
+
 impl Language {
     #[cfg(test)]
     pub const ALL: [Self; 11] = [
@@ -79,7 +92,48 @@ impl Language {
         }
     }
 
-    pub(crate) fn grammar(self) -> Option<Grammar> {
+    // `Tagged` is a `/** */` block that holds tags. `Rust` is `///`, `//!`,
+    // `/** */` and `/*! */`.
+    pub fn docs(self) -> Docs {
+        match self {
+            Self::Php | Self::TypeScript | Self::Tsx | Self::JavaScript => Docs::Tagged,
+            Self::Rust => Docs::Rust,
+            Self::Python | Self::Yaml | Self::Hcl | Self::Toml | Self::Shell | Self::Dockerfile => {
+                Docs::None
+            }
+        }
+    }
+
+    // whether the grammar reads `#!` on the first line as a comment
+    pub fn reads_shebang_as_comment(self) -> bool {
+        match self {
+            Self::Python | Self::Shell => true,
+            Self::Php
+            | Self::TypeScript
+            | Self::Tsx
+            | Self::JavaScript
+            | Self::Rust
+            | Self::Yaml
+            | Self::Hcl
+            | Self::Toml
+            | Self::Dockerfile => false,
+        }
+    }
+
+    // a line of code that may stand above the header of a file
+    pub fn is_preamble(self, index: usize, line: &str) -> bool {
+        match self {
+            Self::Php => line.trim() == "<?php",
+            Self::TypeScript | Self::Tsx | Self::JavaScript | Self::Python | Self::Shell => {
+                index == 0 && line.starts_with("#!")
+            }
+            Self::Rust => index == 0 && line.starts_with("#!") && !line.starts_with("#!["),
+            Self::Yaml => line.trim() == "---",
+            Self::Hcl | Self::Toml | Self::Dockerfile => false,
+        }
+    }
+
+    pub(crate) fn reader(self) -> Reader {
         let (language, literals): (tree_sitter::Language, &[&str]) = match self {
             Self::Php => (
                 tree_sitter_php::LANGUAGE_PHP.into(),
@@ -128,9 +182,10 @@ impl Language {
                 tree_sitter_bash::LANGUAGE.into(),
                 &["string", "raw_string", "ansi_c_string", "number"],
             ),
-            Self::TypeScript | Self::Tsx | Self::JavaScript | Self::Dockerfile => return None,
+            Self::TypeScript | Self::Tsx | Self::JavaScript => return Reader::Script,
+            Self::Dockerfile => return Reader::Dockerfile,
         };
-        Some(Grammar { language, literals })
+        Reader::Grammar(Grammar { language, literals })
     }
 }
 
