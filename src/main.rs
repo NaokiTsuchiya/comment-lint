@@ -11,7 +11,6 @@ mod tag;
 mod tests;
 mod yaml;
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write as _};
 use std::num::NonZero;
@@ -25,7 +24,7 @@ use crate::config::{Config, Settings};
 use crate::extract::{Comment, extract, unread_lines};
 use crate::git::{Added, Lines, Location};
 use crate::language::Language;
-use crate::rules::{RULES, Run, Violation};
+use crate::rules::{RULES, Violation};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -507,21 +506,13 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     let mut found: Vec<Located<Comment>> = Vec::new();
     for source in &input.sources {
         let settings = project.settings.for_path(&source.from_base);
-        let runs = rules::runs(&source.text, source.language, &source.comments, &settings);
-        let joined: HashSet<(usize, usize)> = runs
-            .iter()
-            .flat_map(|run| &run.comments)
-            .map(|comment| (comment.line, comment.column))
-            .collect();
-        let mut comments: Vec<Comment> = source
-            .comments
-            .iter()
-            .filter(|comment| !joined.contains(&(comment.line, comment.column)))
-            .filter(|comment| args.all || !is_tool_comment(comment, &settings))
-            .cloned()
-            .chain(runs.iter().map(Run::joined))
-            .collect();
-        comments.sort_by_key(|comment| (comment.line, comment.column));
+        let comments = rules::list(
+            &source.text,
+            source.language,
+            &source.comments,
+            &settings,
+            args.all,
+        );
         found.extend(source.locate(comments, |comment| (comment.line, comment.end_line)));
     }
     let output: String = match args.format {
@@ -541,17 +532,6 @@ fn list(args: &ListArgs, config: Option<&Path>) -> Result<u8, Failure> {
     };
     emit(&output)?;
     Ok(if complete { 0 } else { FAILED })
-}
-
-fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
-    let allowed_note = comment.is_line_like()
-        && comment.trailing
-        && settings.trailing_note.as_ref().is_some_and(|rule| {
-            rule.allow
-                .iter()
-                .any(|allow| allow.permits(&comment.code, &comment.text))
-        });
-    allowed_note || settings.directives.is_match(&comment.text)
 }
 
 fn explain(args: &ExplainArgs) -> Result<u8, Failure> {

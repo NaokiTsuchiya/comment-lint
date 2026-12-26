@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -251,6 +251,43 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
         }));
     }
     None
+}
+
+// the comments that `list` prints: a run as one comment, and without the
+// comments for tools unless `all` is set
+pub fn list(
+    source: &str,
+    language: Language,
+    comments: &[Comment],
+    settings: &Settings,
+    all: bool,
+) -> Vec<Comment> {
+    let runs = runs(source, language, comments, settings);
+    let joined: HashSet<(usize, usize)> = runs
+        .iter()
+        .flat_map(|run| &run.comments)
+        .map(|comment| (comment.line, comment.column))
+        .collect();
+    let mut listed: Vec<Comment> = comments
+        .iter()
+        .filter(|comment| !joined.contains(&(comment.line, comment.column)))
+        .filter(|comment| all || !is_tool_comment(comment, settings))
+        .cloned()
+        .chain(runs.iter().map(Run::joined))
+        .collect();
+    listed.sort_by_key(|comment| (comment.line, comment.column));
+    listed
+}
+
+fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
+    let allowed_note = comment.is_line_like()
+        && comment.trailing
+        && settings.trailing_note.as_ref().is_some_and(|rule| {
+            rule.allow
+                .iter()
+                .any(|allow| allow.permits(&comment.code, &comment.text))
+        });
+    allowed_note || settings.directives.is_match(&comment.text)
 }
 
 pub struct Run<'a> {
