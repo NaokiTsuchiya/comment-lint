@@ -4,7 +4,7 @@
 $ comment-lint list
 a.yml:5: build
 a.yml:6: keep this
-b.php:2: @return int @throws E
+b.php:2: @return int @throws E when closed
 two-in-braces.tsx:3: one
 $ comment-lint list --all a.yml
 a.yml:2: checkout
@@ -25,7 +25,7 @@ $ comment-lint list --format json b.php
       "kind": "doc",
       "trailing": false,
       "code": "",
-      "text": "@return int\n@throws E"
+      "text": "@return int\n@throws E when closed"
     }
   ],
   "errors": []

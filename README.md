@@ -44,7 +44,9 @@ comment-lint explain trailing-note
 
 `--format github` prints an annotation for each violation, a warning for a file with a syntax error, and an error for a path that cannot be read or a file with [unread comments](#syntax-errors).
 
-`list` prints the comments that are left for a person to judge: tool directives and allowed trailing notes are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
+`list` prints the comments that are left for a person to judge: tool directives, allowed trailing notes and docblocks that hold only types are left out unless `--all` is given. Line comments on consecutive lines, with no code before them, are one comment, as `check` counts them for `max-lines`.
+
+A docblock (PHP, JS, TS) holds only types when no words follow the types and names of its tags: `@param int $cents` and `@return list<string>` are left out, and `@param int $cents never negative` is listed. A tag without anything after it, such as `@internal`, says no more than its name and counts the same way. A docblock with a tag that `docblock` reports is always listed.
 
 `--changed-since REF` keeps only comments on lines added or changed since the merge base with `REF`, untracked files included. A comment of several lines is kept whole when one of its lines changed. Files without such lines are not read, so a syntax error in them is not reported.
 

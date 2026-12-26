@@ -9,6 +9,20 @@ const NAMED: [&str; 6] = [
     "prop",
 ];
 const UNNAMED: [&str; 4] = ["return", "returns", "var", "throws"];
+// tags that hold a type too, but that `no-description` does not take
+const TYPES_IN_PHP: [&str; 10] = [
+    "assert",
+    "assert-if-true",
+    "assert-if-false",
+    "extends",
+    "template-extends",
+    "implements",
+    "template-implements",
+    "use",
+    "template-use",
+    "mixin",
+];
+const TEMPLATES: [&str; 3] = ["template", "template-covariant", "template-contravariant"];
 const VENDORS: [&str; 3] = ["phpstan-", "psalm-", "phan-"];
 
 struct Line<'a> {
@@ -106,6 +120,29 @@ pub fn has_description(tag: &str, content: &str, language: Language) -> bool {
         parts.next_if(|_| NAMED.contains(&base(tag)));
     }
     parts.next().is_some()
+}
+
+// whether nothing but types and names follows the tag
+pub fn is_bare(entry: &str, language: Language) -> bool {
+    let Some(tag) = name(entry) else {
+        return false;
+    };
+    let content = entry.trim_start_matches(['{', '@'])[tag.len()..].trim();
+    if matches!(content, "" | "}") {
+        return true;
+    }
+    if is_typed(tag) {
+        return !has_description(tag, content, language);
+    }
+    if language != Language::Php {
+        return false;
+    }
+    let base = base(tag);
+    if TEMPLATES.contains(&base) {
+        let parts = parts(content);
+        return parts.len() == 1 || parts.len() == 3 && parts[1] == "of";
+    }
+    TYPES_IN_PHP.contains(&base) && !has_description(tag, content, language)
 }
 
 fn is_variable(part: &str) -> bool {
