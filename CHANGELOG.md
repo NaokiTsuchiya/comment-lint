@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.4.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* fail when a syntax error hides comments ([#43](https://github.com/NaokiTsuchiya/comment-lint/issues/43))
+
+### Features
+
+* fail when a syntax error hides comments ([#43](https://github.com/NaokiTsuchiya/comment-lint/issues/43)) ([9a80319](https://github.com/NaokiTsuchiya/comment-lint/commit/9a803199f0408d22a88e388cc246178166994a8b))
+* forbid descriptions per docblock tag, allow Psalm and coverage tags ([#33](https://github.com/NaokiTsuchiya/comment-lint/issues/33)) ([4f75d20](https://github.com/NaokiTsuchiya/comment-lint/commit/4f75d200d7d630b9008b3f247a6c950a4e913688))
+* read JavaScript and TypeScript with Oxc ([#57](https://github.com/NaokiTsuchiya/comment-lint/issues/57)) ([3af7a15](https://github.com/NaokiTsuchiya/comment-lint/commit/3af7a159f9e2116ce8efa031798164d51f6574af))
+
+
+### Bug Fixes
+
+* find the heredocs of a Dockerfile as BuildKit does ([#39](https://github.com/NaokiTsuchiya/comment-lint/issues/39)) ([58d3dfc](https://github.com/NaokiTsuchiya/comment-lint/commit/58d3dfc69735d3fca593682cb77d5315c1286214))
+* list every comment in one pair of JSX braces ([#47](https://github.com/NaokiTsuchiya/comment-lint/issues/47)) ([b6eb700](https://github.com/NaokiTsuchiya/comment-lint/commit/b6eb700b985bb8cb081d11b4e2e8a38b9faa4fb4))
+* read files that were skipped without a message ([#42](https://github.com/NaokiTsuchiya/comment-lint/issues/42)) ([6ff678e](https://github.com/NaokiTsuchiya/comment-lint/commit/6ff678ecf1a1947b0d5cd004a335b3122167273f))
+
+
+### Performance Improvements
+
+* read files on several threads ([#53](https://github.com/NaokiTsuchiya/comment-lint/issues/53)) ([dbe3f1a](https://github.com/NaokiTsuchiya/comment-lint/commit/dbe3f1ac502dc6b3b2754ae107e2040d1d83acb9))
+
 ## [0.3.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
