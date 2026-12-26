@@ -33,6 +33,14 @@ READERS = [
     (HERE / "rust", ["cargo", "run", "--quiet", "--release", "--locked", "--"]),
     (HERE / "go", ["go", "run", "."]),
 ]
+# Valid files with a syntax error, and comment lines not read there.
+UNREAD_AT_MOST = {
+    "TypeScript": (531, 0),
+    "JavaScript": (4, 0),
+    "Python": (24, 6),
+    "Rust": (3, 0),
+    "Shell": (21, 330),
+}
 SHOWN = 5
 
 
@@ -127,6 +135,7 @@ def main():
         sys.exit(f"no parser read {sorted(missing)[:SHOWN]}")
 
     differences = []
+    worse = []
     print("| Language | Files compared | Comment lines | Files that differ | Valid files with a syntax error | Comment lines not read there |")
     print("| --- | --- | --- | --- | --- | --- |")
     for language in LANGUAGES:
@@ -146,9 +155,16 @@ def main():
         lost = sum(len(valid[path] - actual.get(path, set())) for path in unread)
         total = sum(map(len, compared.values()))
         print(f"| {language} | {len(compared)} | {total} | {len(different)} | {len(unread)} | {lost} |")
+        files_at_most, lines_at_most = UNREAD_AT_MOST.get(language, (0, 0))
+        if len(unread) > files_at_most or lost > lines_at_most:
+            worse.append(f"- {language}: {len(unread)} files and {lost} lines, at most {files_at_most} and {lines_at_most}")
     if differences:
         print(f"\nOnly one of comment-lint and the parser sees a comment on these lines, at most {SHOWN} files per language:\n")
         print("\n".join(f"- `{difference}`" for difference in differences))
+    if worse:
+        print("\nMore valid files have a syntax error, or more comment lines are not read there, than `UNREAD_AT_MOST` allows:\n")
+        print("\n".join(worse))
+    if differences or worse:
         sys.exit(1)
 
 

@@ -8,11 +8,12 @@ workflows:
         - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
         - 'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c'
         - 'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
+    '.github/workflows/compare.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/mutants.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c'
-    '.github/workflows/parsers.yml':
-        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+    '.github/workflows/parsers.yml': []
     '.github/workflows/random-seed.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/release.yml':

@@ -3,10 +3,6 @@ name: Parsers
 on:
   schedule:
     - cron: "41 19 * * 0"
-  pull_request:
-    paths:
-      - .github/workflows/parsers.yml
-      - compare/**
   workflow_dispatch:
 
 permissions: {}
@@ -21,32 +17,10 @@ concurrency:
 
 jobs:
   compare:
-    name: Compare with other parsers
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    name: Compare
     permissions:
       contents: read # checkout
-    outputs:
-      report: ${{ steps.report.outputs.report }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo build --release --locked
-      - run: npm ci --ignore-scripts
-        working-directory: compare/js
-      - id: compare
-        run: python3 compare/compare.py target/release/comment-lint | tee report.md
-      - id: report
-        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
-        run: |
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          {
-            echo "report<<END_OF_REPORT"
-            cat report.md
-            echo END_OF_REPORT
-          } >> "$GITHUB_OUTPUT"
+    uses: $/.github/workflows/compare.yml
 
   issue:
     name: Issue
