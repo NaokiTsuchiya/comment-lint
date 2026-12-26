@@ -10,7 +10,7 @@
   ],
   "properties": {
     "comments": {
-      "description": "Comments, without tool directives and allowed trailing notes unless --all is given. Line comments on consecutive lines, with no code before them, are one comment.",
+      "description": "Comments, without tool directives, allowed trailing notes and docblocks that hold only types unless --all is given. Line comments on consecutive lines, with no code before them, are one comment.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/comment"
