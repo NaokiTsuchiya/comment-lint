@@ -5,7 +5,7 @@
   "minimumReleaseAge": "7 days",
   "automerge": true,
   "github-actions": {
-    "description": "Dependabot updates actions, because it also rewrites .github/workflows/actions.lock.",
+    "description": "Actions are updated by hand, together with .github/workflows/actions.lock.",
     "enabled": false
   },
   "lockFileMaintenance": {

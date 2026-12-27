@@ -248,7 +248,7 @@ gh actions-lock --no-narrow
 - The `Random seed` workflow runs the property tests every day with a new seed. When it fails, it opens an issue with the command that repeats the run.
 - CI compares the comments found in about 17,000 real files with other parsers. The `Parsers` workflow does it once a week too. [`compare/README.md`](compare/README.md) explains it.
 - `rust-toolchain.toml` pins the toolchain. `rust-version` in `Cargo.toml` is the oldest toolchain CI builds with.
-- Dependabot updates actions together with `.github/workflows/actions.lock`. After a manual change to a `uses:` line, run `gh actions-lock --no-narrow`.
+- Actions are updated by hand. After a change to a `uses:` line, update `.github/workflows/actions.lock` with `gh actions-lock --no-narrow`.
 - Renovate updates crates, the toolchain and the tools in `.mise.toml`.
 - Pull requests are squashed. The title follows Conventional Commits, because release-please reads it.
 - Release archives hold `THIRD-PARTY-LICENSES.html`, generated with `cargo about`. A new license has to be accepted in `about.toml`.
