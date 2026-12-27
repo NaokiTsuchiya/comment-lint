@@ -347,6 +347,41 @@ fn allowed_lines_take_any_note_or_only_the_given_form() {
 }
 
 #[test]
+fn notes_in_github_actions_need_no_config() {
+    let source = format!(
+        "permissions:\n  contents: read # checkout\nsteps:\n  - uses: actions/checkout@{SHA} # v7.0.1\n  - uses: actions/checkout@{SHA} # latest\n"
+    );
+    assert_eq!(
+        found_with("", &source, Language::Yaml),
+        [(5, "trailing-note")]
+    );
+    let config = "[rules.trailing-note]\nmax-length = 5\nforbidden = ['^v']\n";
+    assert_eq!(
+        found_with(config, &source, Language::Yaml),
+        [(2, "trailing-note"), (5, "trailing-note")]
+    );
+    let config = "[[rules.trailing-note.allow]]\ncode = 'uses:|contents:'\ntext = '^pinned$'\n";
+    assert_eq!(
+        found_with(config, &source, Language::Yaml),
+        [
+            (2, "trailing-note"),
+            (4, "trailing-note"),
+            (5, "trailing-note")
+        ]
+    );
+    for (source, language) in [
+        (format!("uses: a@{SHA} # v1\n"), Language::Shell),
+        ("contents: read # checkout\n".to_string(), Language::Shell),
+    ] {
+        assert_eq!(
+            found_with("", &source, language),
+            [(1, "trailing-note")],
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn a_note_that_misses_the_allowed_form_falls_back_to_the_message_of_the_rule() {
     let message = |config: &str| {
         let source = "uses: a # latest\n";

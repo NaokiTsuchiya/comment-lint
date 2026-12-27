@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use crate::actions;
 use crate::config::{Docblock, ForbiddenPattern, Settings, TrailingNote};
 use crate::directive::Directives;
 use crate::extract::{Comment, Kind};
@@ -69,7 +70,7 @@ pub const RULES: [RuleInfo; 7] = [
     RuleInfo {
         id: TRAILING_NOTE,
         summary: "A trailing comment must be a short note right after a literal value.",
-        detail: "Reports a line comment that follows code unless the code ends with a string, number or date literal (a trailing , or ; is fine) and the note is at most max-length characters and matches none of forbidden. A line whose code matches allow.code is exempt; with allow.text the note must match it.\n\nOptions: enabled, message, max-length (default 60), forbidden (regex list), allow (list of code, text, message).",
+        detail: "Reports a line comment that follows code unless the code ends with a string, number or date literal (a trailing , or ; is fine) and the note is at most max-length characters and matches none of forbidden. A line whose code matches allow.code is exempt; with allow.text the note must match it. In YAML, the version next to a GitHub Action pinned to a commit SHA is exempt, and a permission of a workflow, such as contents: read, counts as a literal.\n\nOptions: enabled, message, max-length (default 60), forbidden (regex list), allow (list of code, text, message).",
     },
 ];
 
@@ -149,7 +150,7 @@ fn inspect(
         Kind::Line | Kind::Block if comment.trailing => settings
             .trailing_note
             .as_ref()
-            .and_then(|rule| trailing(comment, rule))
+            .and_then(|rule| trailing(comment, language, &settings.directives, rule))
             .map(|found| (TRAILING_NOTE, found)),
         Kind::Line | Kind::Block => None,
     };
@@ -209,7 +210,12 @@ fn docblock(
     None
 }
 
-fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
+fn trailing(
+    comment: &Comment,
+    language: Language,
+    directives: &Directives,
+    rule: &TrailingNote,
+) -> Option<String> {
     if rule
         .allow
         .iter()
@@ -231,7 +237,11 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
                 .unwrap_or_else(default),
         );
     }
-    if !comment.after_literal {
+    let is_yaml = language == Language::Yaml;
+    if is_yaml && actions::is_version_of_pin(&comment.code, &comment.text, directives) {
+        return None;
+    }
+    if !(comment.after_literal || is_yaml && actions::is_permission(&comment.code)) {
         return Some(message(&rule.message, || {
             "a trailing comment is allowed only right after a string, number or date literal"
                 .to_string()
@@ -297,7 +307,13 @@ fn is_tool_comment(
                 .iter()
                 .any(|allow| allow.permits(&comment.code, &comment.text))
         });
-    allowed_note || is_directive
+    let is_unreported_version = language == Language::Yaml
+        && actions::is_version_of_pin(&comment.code, &comment.text, &settings.directives)
+        && settings
+            .trailing_note
+            .as_ref()
+            .is_none_or(|rule| trailing(comment, language, &settings.directives, rule).is_none());
+    allowed_note || is_directive || is_unreported_version
 }
 
 fn is_unreported_docblock_of_types(raw: &str, language: Language, settings: &Settings) -> bool {

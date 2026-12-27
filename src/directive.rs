@@ -1,67 +1,425 @@
 use regex::RegexSet;
 
-const BUILTIN: [&str; 47] = [
-    r"^tflint-ignore(-file)?:",
-    r"^(trivy|tfsec):ignore",
-    r"^checkov:skip=",
-    r"^jactionlint\s+ignore=",
-    r"^zizmor:\s*ignore\[",
-    r"^shellcheck\s+(disable|enable|external-sources|source|source-path|shell)=",
-    r"^hadolint\s+(global\s+)?(ignore|shell)=",
-    r"^syntax\s*=\s*[\w.:@-]+/[\w.:/@-]+$",
-    r"^escape\s*=\s*[\\`]$",
-    r"^check\s*=\s*(skip|error)=\S+$",
-    r"^yamllint\s+(disable|enable)",
-    r"^yaml-language-server:",
-    r"^renovate:",
-    r"^@ts-(expect-error|ignore|nocheck|check)\b",
-    r"^/\s*<(reference|amd-)",
-    r"^biome-ignore(-all|-start|-end)?\s",
-    r"^oxlint-(disable|enable)",
-    r"^eslint-(disable|enable|env)",
-    r"^prettier-ignore\b",
-    r"^(istanbul|c8|v8)\s+ignore\b",
-    r"^@phpstan-ignore",
-    r"^phpcs:(ignore|disable|enable)",
-    r"^@codeCoverageIgnore",
-    r"^@?noinspection\b",
-    r"^@(psalm|phan)-suppress\b",
-    r"^@mago-(ignore|expect)\b",
-    r"^[@#]__(PURE|NO_SIDE_EFFECTS)__",
-    r"^(webpack|turbopack)[A-Z][A-Za-z]*:",
-    r"^@vite-ignore\b",
-    r"^@(jest|vitest)-(environment|config)",
-    r"^@jsx(Runtime|ImportSource|Frag)?\s",
-    r"^:schema\s",
-    r"(?i)^((ruff|flake8)\s*:\s*)?noqa\b",
-    r"^ruff\s*:\s*(ignore|file-ignore|disable|enable)\[",
-    r"^(ruff\s*:\s*)?isort\s*:\s*(skip_file|skip|on|off|split)\b",
-    r"^fmt\s*:\s*(on|off|skip)\s*(#|$)",
-    r"^yapf\s*:\s*(disable|enable)\b",
-    r"^type\s*:\s*ignore\s*(\[|#|$)",
-    r"^(ty|pyright|pyrefly)\s*:\s*ignore(\s|\[|$)",
-    r"^pyright\s*:\s*(basic|standard|strict|report\w+\s*=)",
-    r"^mypy\s*:\s*[a-z]+([-_][a-z]+)+\s*(=|,|$)",
-    r"^pylint\s*:\s*((disable|enable|disable-next)\s*=|skip-file)",
-    r"(?i)^pragma\s*:?\s*no\s*(cover|branch)\b",
-    r"^nosec\b",
-    r"^-\*-.*-\*-$",
-    r"^coding[:=]\s*[-\w.]+$",
-    r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$",
+#[cfg(test)]
+use crate::language::Language;
+
+pub(crate) struct Group {
+    #[cfg(test)]
+    pub(crate) title: &'static str,
+    #[cfg(test)]
+    pub(crate) language: Language,
+    pub(crate) tools: &'static [Tool],
+}
+
+pub(crate) struct Tool {
+    #[cfg(test)]
+    pub(crate) name: &'static str,
+    pub(crate) patterns: &'static [&'static str],
+    #[cfg(test)]
+    pub(crate) examples: &'static [&'static str],
+}
+
+macro_rules! group {
+    ($title:expr, $language:expr, $tools:expr $(,)?) => {
+        Group {
+            #[cfg(test)]
+            title: $title,
+            #[cfg(test)]
+            language: $language,
+            tools: $tools,
+        }
+    };
+}
+
+macro_rules! tool {
+    ($name:expr, $patterns:expr, $examples:expr $(,)?) => {
+        Tool {
+            #[cfg(test)]
+            name: $name,
+            patterns: $patterns,
+            #[cfg(test)]
+            examples: $examples,
+        }
+    };
+}
+
+pub(crate) const BUILTIN: &[Group] = &[
+    group!(
+        "GitHub Actions",
+        Language::Yaml,
+        &[
+            tool!(
+                "arbitre, actionlint",
+                &[r"^(arbitre|j?actionlint)\s+ignore="],
+                &[
+                    "# arbitre ignore=unpinned-uses",
+                    "# actionlint ignore=SC2086",
+                    "# jactionlint ignore=unpinned-uses",
+                ],
+            ),
+            tool!(
+                "zizmor",
+                &[r"^zizmor:\s*ignore\["],
+                &["# zizmor: ignore[artipacked]"],
+            ),
+        ],
+    ),
+    group!(
+        "Terraform",
+        Language::Hcl,
+        &[
+            tool!(
+                "TFLint",
+                &[r"^tflint-ignore(-file)?:"],
+                &[
+                    "# tflint-ignore: terraform_unused_declarations",
+                    "# tflint-ignore-file: terraform_unused_declarations",
+                ],
+            ),
+            tool!(
+                "Trivy, tfsec",
+                &[r"^(trivy|tfsec):ignore"],
+                &[
+                    "# trivy:ignore:AVD-AWS-0057",
+                    "# tfsec:ignore:aws-s3-enable-versioning",
+                ],
+            ),
+            tool!(
+                "Checkov",
+                &[r"^checkov:skip="],
+                &["# checkov:skip=CKV_AWS_20: the bucket is public"],
+            ),
+        ],
+    ),
+    group!(
+        "Dockerfile",
+        Language::Dockerfile,
+        &[
+            tool!(
+                "BuildKit",
+                &[
+                    r"^syntax\s*=\s*[\w.:@-]+/[\w.:/@-]+$",
+                    r"^escape\s*=\s*[\\`]$",
+                    r"^check\s*=\s*(skip|error)=\S+$",
+                ],
+                &[
+                    "# syntax=docker/dockerfile:1",
+                    "# escape=\\",
+                    "# check=skip=all",
+                    "# check=error=true",
+                ],
+            ),
+            tool!(
+                "hadolint",
+                &[r"^hadolint\s+(global\s+)?(ignore|shell)="],
+                &[
+                    "# hadolint ignore=DL3018",
+                    "# hadolint global ignore=DL3018",
+                    "# hadolint shell=bash",
+                ],
+            ),
+        ],
+    ),
+    group!(
+        "Shell",
+        Language::Shell,
+        &[tool!(
+            "ShellCheck",
+            &[r"^shellcheck\s+(disable|enable|external-sources|source|source-path|shell)=",],
+            &[
+                "# shellcheck disable=SC2086",
+                "# shellcheck enable=quote-safe-variables",
+                "# shellcheck external-sources=true",
+                "# shellcheck source=lib.sh",
+                "# shellcheck source-path=SCRIPTDIR",
+                "# shellcheck shell=bash",
+            ],
+        )],
+    ),
+    group!(
+        "YAML and TOML",
+        Language::Yaml,
+        &[
+            tool!(
+                "yamllint",
+                &[r"^yamllint\s+(disable|enable)"],
+                &[
+                    "# yamllint disable-line rule:line-length",
+                    "# yamllint enable",
+                ],
+            ),
+            tool!(
+                "YAML Language Server",
+                &[r"^yaml-language-server:"],
+                &["# yaml-language-server: $schema=https://example.com/a.json"],
+            ),
+            tool!(
+                "Taplo, Tombi",
+                &[r"^:schema\s"],
+                &["#:schema https://example.com/a.json"],
+            ),
+        ],
+    ),
+    group!(
+        "JavaScript and TypeScript",
+        Language::TypeScript,
+        &[
+            tool!(
+                "TypeScript",
+                &[
+                    r"^@ts-(expect-error|ignore|nocheck|check)\b",
+                    r"^/\s*<(reference|amd-)",
+                ],
+                &[
+                    "// @ts-expect-error",
+                    "// @ts-ignore",
+                    "// @ts-nocheck",
+                    "// @ts-check",
+                    "/// <reference types=\"node\" />",
+                    "/// <amd-module name=\"a\" />",
+                ],
+            ),
+            tool!(
+                "Biome",
+                &[r"^biome-ignore(-all|-start|-end)?\s"],
+                &[
+                    "// biome-ignore lint/suspicious/noExplicitAny: boundary",
+                    "// biome-ignore-all lint: generated",
+                    "// biome-ignore-start lint: generated",
+                    "// biome-ignore-end lint: generated",
+                ],
+            ),
+            tool!(
+                "Oxlint",
+                &[r"^oxlint-(disable|enable)"],
+                &[
+                    "// oxlint-disable-next-line no-console",
+                    "// oxlint-enable no-console",
+                ],
+            ),
+            tool!(
+                "ESLint",
+                &[r"^eslint-(disable|enable|env)"],
+                &[
+                    "// eslint-disable-next-line no-console",
+                    "/* eslint-enable no-console */",
+                    "/* eslint-env node */",
+                ],
+            ),
+            tool!(
+                "Prettier",
+                &[r"^prettier-ignore\b"],
+                &["// prettier-ignore"],
+            ),
+            tool!(
+                "Istanbul, c8, V8",
+                &[r"^(istanbul|c8|v8)\s+ignore\b"],
+                &[
+                    "/* istanbul ignore next */",
+                    "/* c8 ignore next */",
+                    "/* v8 ignore next */",
+                ],
+            ),
+            tool!(
+                "Jest, Vitest",
+                &[r"^@(jest|vitest)-(environment|config)"],
+                &[
+                    "/** @jest-environment jsdom */",
+                    "/** @jest-config {} */",
+                    "// @vitest-environment jsdom",
+                    "// @vitest-config {}",
+                ],
+            ),
+            tool!(
+                "Bundlers",
+                &[
+                    r"^[@#]__(PURE|NO_SIDE_EFFECTS)__",
+                    r"^(webpack|turbopack)[A-Z][A-Za-z]*:",
+                    r"^@vite-ignore\b",
+                ],
+                &[
+                    "/* @__PURE__ */",
+                    "/* #__NO_SIDE_EFFECTS__ */",
+                    "/* webpackChunkName: \"a\" */",
+                    "/* turbopackIgnore: true */",
+                    "/* @vite-ignore */",
+                ],
+            ),
+            tool!(
+                "JSX",
+                &[r"^@jsx(Runtime|ImportSource|Frag)?\s"],
+                &[
+                    "/** @jsx h */",
+                    "/** @jsxRuntime classic */",
+                    "/** @jsxImportSource preact */",
+                    "/** @jsxFrag Fragment */",
+                ],
+            ),
+        ],
+    ),
+    group!(
+        "PHP",
+        Language::Php,
+        &[
+            tool!(
+                "PHPStan",
+                &[r"^@phpstan-ignore"],
+                &["// @phpstan-ignore variable.undefined"],
+            ),
+            tool!(
+                "Psalm, Phan",
+                &[r"^@(psalm|phan)-suppress\b"],
+                &[
+                    "/** @psalm-suppress MixedAssignment */",
+                    "/** @phan-suppress PhanTypeMismatchReturn */",
+                ],
+            ),
+            tool!(
+                "Mago",
+                &[r"^@mago-(ignore|expect)\b"],
+                &[
+                    "// @mago-ignore lint:no-empty",
+                    "// @mago-expect lint:no-empty",
+                ],
+            ),
+            tool!(
+                "PHP_CodeSniffer",
+                &[r"^phpcs:(ignore|disable|enable)"],
+                &["// phpcs:ignore", "// phpcs:disable", "// phpcs:enable"],
+            ),
+            tool!(
+                "PHPUnit",
+                &[r"^@codeCoverageIgnore"],
+                &[
+                    "// @codeCoverageIgnoreStart",
+                    "// @codeCoverageIgnoreEnd",
+                    "/** @codeCoverageIgnore */",
+                ],
+            ),
+        ],
+    ),
+    group!(
+        "Python",
+        Language::Python,
+        &[
+            tool!(
+                "Ruff, Flake8",
+                &[
+                    r"(?i)^((ruff|flake8)\s*:\s*)?noqa\b",
+                    r"^ruff\s*:\s*(ignore|file-ignore|disable|enable)\[",
+                ],
+                &[
+                    "# noqa: F401",
+                    "# ruff: noqa",
+                    "# flake8: noqa",
+                    "# ruff: ignore[F401]",
+                    "# ruff: file-ignore[F401]",
+                    "# ruff: disable[F401]",
+                    "# ruff: enable[F401]",
+                ],
+            ),
+            tool!(
+                "isort",
+                &[r"^(ruff\s*:\s*)?isort\s*:\s*(skip_file|skip|on|off|split)\b"],
+                &[
+                    "# isort: skip",
+                    "# isort: skip_file",
+                    "# isort: on",
+                    "# isort: off",
+                    "# isort: split",
+                ],
+            ),
+            tool!(
+                "Black, YAPF",
+                &[
+                    r"^fmt\s*:\s*(on|off|skip)\s*(#|$)",
+                    r"^yapf\s*:\s*(disable|enable)\b",
+                ],
+                &[
+                    "# fmt: on",
+                    "# fmt: off",
+                    "# fmt: skip",
+                    "# yapf: disable",
+                    "# yapf: enable",
+                ],
+            ),
+            tool!(
+                "Type checkers",
+                &[
+                    r"^type\s*:\s*ignore\s*(\[|#|$)",
+                    r"^(ty|pyright|pyrefly)\s*:\s*ignore(\s|\[|$)",
+                    r"^pyright\s*:\s*(basic|standard|strict|report\w+\s*=)",
+                    r"^mypy\s*:\s*[a-z]+([-_][a-z]+)+\s*(=|,|$)",
+                ],
+                &[
+                    "# type: ignore[arg-type]",
+                    "# ty: ignore",
+                    "# pyright: ignore",
+                    "# pyrefly: ignore",
+                    "# pyright: strict",
+                    "# mypy: disable-error-code=attr-defined",
+                ],
+            ),
+            tool!(
+                "Pylint",
+                &[r"^pylint\s*:\s*((disable|enable|disable-next)\s*=|skip-file)"],
+                &[
+                    "# pylint: disable=no-member",
+                    "# pylint: enable=no-member",
+                    "# pylint: disable-next=no-member",
+                    "# pylint: skip-file",
+                ],
+            ),
+            tool!(
+                "coverage.py",
+                &[r"(?i)^pragma\s*:?\s*no\s*(cover|branch)\b"],
+                &["# pragma: no cover", "# pragma: no branch"],
+            ),
+            tool!("Bandit", &[r"^nosec\b"], &["# nosec B602"],),
+            tool!(
+                "Encoding",
+                &[r"^-\*-.*-\*-$", r"^coding[:=]\s*[-\w.]+$"],
+                &["# -*- coding: utf-8 -*-", "# coding: utf-8"],
+            ),
+            tool!(
+                "Inline script metadata",
+                &[r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$"],
+                &["# /// script\n# dependencies = []\n# ///"],
+            ),
+        ],
+    ),
+    group!(
+        "Any language",
+        Language::TypeScript,
+        &[
+            tool!(
+                "Renovate",
+                &[r"^renovate:"],
+                &["// renovate: datasource=npm depName=vite"],
+            ),
+            tool!(
+                "JetBrains IDEs",
+                &[r"^@?noinspection\b"],
+                &["// noinspection JSUnusedGlobalSymbols"],
+            ),
+        ],
+    ),
 ];
+
+fn patterns<'a>() -> impl Iterator<Item = &'a str> {
+    BUILTIN
+        .iter()
+        .flat_map(|group| group.tools)
+        .flat_map(|tool| tool.patterns)
+        .copied()
+}
 
 #[derive(Debug, Clone)]
 pub struct Directives(RegexSet);
 
 impl Directives {
     pub fn new(extra: &[String]) -> Result<Self, regex::Error> {
-        RegexSet::new(
-            BUILTIN
-                .iter()
-                .copied()
-                .chain(extra.iter().map(String::as_str)),
-        )
-        .map(Self)
+        RegexSet::new(patterns().chain(extra.iter().map(String::as_str))).map(Self)
     }
 
     pub fn is_match(&self, text: &str) -> bool {
@@ -90,6 +448,8 @@ mod tests {
         for text in [
             "tflint-ignore: terraform_unused_declarations",
             "trivy:ignore:AVD-AWS-0057",
+            "arbitre ignore=unpinned-uses",
+            "actionlint ignore=SC2086",
             "jactionlint ignore=secrets-outside-env",
             "shellcheck disable=SC2086",
             "shellcheck source-path=SCRIPTDIR",

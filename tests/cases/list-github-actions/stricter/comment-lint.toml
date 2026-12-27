@@ -1,0 +1,3 @@
+[[rules.trailing-note.allow]]
+code = '^\s*-\s+uses:'
+text = '^v\d+$'
