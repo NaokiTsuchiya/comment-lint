@@ -134,7 +134,47 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
 | `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long, except [in GitHub Actions](#comments-in-github-actions) | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `arbitre ignore=`, `actionlint ignore=`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+### Tool directives
+
+A comment that a tool reads is exempt from every rule but `forbidden-pattern`. These are built in, wherever they are written:
+
+| For | Tool | Directives |
+| --- | --- | --- |
+| GitHub Actions | arbitre, actionlint | `arbitre ignore=`, `actionlint ignore=`, `jactionlint ignore=` |
+|  | zizmor | `zizmor: ignore[...]` |
+| Terraform | TFLint | `tflint-ignore:`, `tflint-ignore-file:` |
+|  | Trivy, tfsec | `trivy:ignore`, `tfsec:ignore` |
+|  | Checkov | `checkov:skip=` |
+| Dockerfile | BuildKit | `syntax=docker/dockerfile:1`, `escape=\`, `check=skip=all` |
+|  | hadolint | `hadolint ignore=`, `hadolint global ignore=`, `hadolint shell=` |
+| Shell | ShellCheck | `shellcheck disable=`, `shellcheck enable=`, `shellcheck external-sources=`, `shellcheck source=`, `shellcheck source-path=`, `shellcheck shell=` |
+| YAML, TOML | yamllint | `yamllint disable`, `yamllint enable` |
+|  | Language servers | `yaml-language-server:`, `#:schema` |
+| JavaScript, TypeScript | TypeScript | `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `/// <reference`, `/// <amd-` |
+|  | Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start`, `biome-ignore-end` |
+|  | ESLint, Oxlint | `eslint-disable`, `eslint-enable`, `eslint-env`, `oxlint-disable`, `oxlint-enable` |
+|  | Prettier | `prettier-ignore` |
+|  | Istanbul, c8, V8 | `istanbul ignore`, `c8 ignore`, `v8 ignore` |
+|  | Jest, Vitest | `@jest-environment`, `@jest-config`, `@vitest-environment`, `@vitest-config` |
+|  | Bundlers | `@__PURE__`, `@__NO_SIDE_EFFECTS__`, `webpackChunkName:`, `turbopackIgnore:`, `@vite-ignore` |
+|  | JSX | `@jsx`, `@jsxRuntime`, `@jsxImportSource`, `@jsxFrag` |
+| PHP | PHPStan | `@phpstan-ignore` |
+|  | Psalm, Phan | `@psalm-suppress`, `@phan-suppress` |
+|  | Mago | `@mago-ignore`, `@mago-expect` |
+|  | PHP_CodeSniffer | `phpcs:ignore`, `phpcs:disable`, `phpcs:enable` |
+|  | PHPUnit | `@codeCoverageIgnore` |
+| Python | Ruff, Flake8 | `noqa`, `ruff: noqa`, `flake8: noqa`, `ruff: ignore[...]`, `ruff: file-ignore[...]`, `ruff: disable[...]`, `ruff: enable[...]` |
+|  | isort | `isort: skip`, `isort: skip_file`, `isort: on`, `isort: off`, `isort: split` |
+|  | Black, YAPF | `fmt: on`, `fmt: off`, `fmt: skip`, `yapf: disable`, `yapf: enable` |
+|  | Type checkers | `type: ignore`, `ty: ignore`, `pyright: ignore`, `pyright: strict`, `pyrefly: ignore`, `mypy: disable-error-code=` |
+|  | Pylint | `pylint: disable=`, `pylint: enable=`, `pylint: disable-next=`, `pylint: skip-file` |
+|  | coverage.py | `pragma: no cover`, `pragma: no branch` |
+|  | Bandit | `nosec` |
+|  | Encoding | `-*- coding: utf-8 -*-`, `coding: utf-8` |
+| Any | Renovate | `renovate:` |
+|  | JetBrains IDEs | `noinspection` |
+
+In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
 A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
 

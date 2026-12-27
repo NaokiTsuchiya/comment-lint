@@ -71,7 +71,9 @@ impl Directives {
 
 #[cfg(test)]
 mod tests {
-    use super::Directives;
+    use regex::Regex;
+
+    use super::{BUILTIN, Directives};
 
     fn is_directive(text: &str) -> bool {
         Directives::new(&[]).unwrap().is_match(text)
@@ -83,6 +85,34 @@ mod tests {
         assert!(directives.is_match("mytool: skip"));
         assert!(directives.is_match("renovate: datasource=npm"));
         assert!(!directives.is_match("about mytool: skip"));
+    }
+
+    #[test]
+    fn the_readme_lists_every_built_in_directive() {
+        let readme = include_str!("../README.md");
+        let table = readme
+            .lines()
+            .skip_while(|line| *line != "| For | Tool | Directives |")
+            .skip(2)
+            .take_while(|line| line.starts_with('|'));
+        let code = Regex::new("`([^`]+)`").unwrap();
+        let listed: Vec<[String; 2]> = table
+            .flat_map(|row| code.captures_iter(row))
+            .map(|found| found[1].trim_start_matches('#').replacen("///", "/", 1))
+            .map(|text| text.replace("[...]", "[a]"))
+            .map(|text| [format!("{text} "), text])
+            .collect();
+        for forms in &listed {
+            assert!(forms.iter().any(|text| is_directive(text)), "{forms:?}");
+        }
+        let missing: Vec<&str> = BUILTIN
+            .into_iter()
+            .filter(|pattern| {
+                let pattern = Regex::new(pattern).unwrap();
+                !listed.iter().flatten().any(|text| pattern.is_match(text))
+            })
+            .collect();
+        assert_eq!(missing, [r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$"]);
     }
 
     #[test]
