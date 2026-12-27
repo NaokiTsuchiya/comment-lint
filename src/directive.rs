@@ -1,67 +1,406 @@
 use regex::RegexSet;
 
-const BUILTIN: [&str; 47] = [
-    r"^tflint-ignore(-file)?:",
-    r"^(trivy|tfsec):ignore",
-    r"^checkov:skip=",
-    r"^(arbitre|j?actionlint)\s+ignore=",
-    r"^zizmor:\s*ignore\[",
-    r"^shellcheck\s+(disable|enable|external-sources|source|source-path|shell)=",
-    r"^hadolint\s+(global\s+)?(ignore|shell)=",
-    r"^syntax\s*=\s*[\w.:@-]+/[\w.:/@-]+$",
-    r"^escape\s*=\s*[\\`]$",
-    r"^check\s*=\s*(skip|error)=\S+$",
-    r"^yamllint\s+(disable|enable)",
-    r"^yaml-language-server:",
-    r"^renovate:",
-    r"^@ts-(expect-error|ignore|nocheck|check)\b",
-    r"^/\s*<(reference|amd-)",
-    r"^biome-ignore(-all|-start|-end)?\s",
-    r"^oxlint-(disable|enable)",
-    r"^eslint-(disable|enable|env)",
-    r"^prettier-ignore\b",
-    r"^(istanbul|c8|v8)\s+ignore\b",
-    r"^@phpstan-ignore",
-    r"^phpcs:(ignore|disable|enable)",
-    r"^@codeCoverageIgnore",
-    r"^@?noinspection\b",
-    r"^@(psalm|phan)-suppress\b",
-    r"^@mago-(ignore|expect)\b",
-    r"^[@#]__(PURE|NO_SIDE_EFFECTS)__",
-    r"^(webpack|turbopack)[A-Z][A-Za-z]*:",
-    r"^@vite-ignore\b",
-    r"^@(jest|vitest)-(environment|config)",
-    r"^@jsx(Runtime|ImportSource|Frag)?\s",
-    r"^:schema\s",
-    r"(?i)^((ruff|flake8)\s*:\s*)?noqa\b",
-    r"^ruff\s*:\s*(ignore|file-ignore|disable|enable)\[",
-    r"^(ruff\s*:\s*)?isort\s*:\s*(skip_file|skip|on|off|split)\b",
-    r"^fmt\s*:\s*(on|off|skip)\s*(#|$)",
-    r"^yapf\s*:\s*(disable|enable)\b",
-    r"^type\s*:\s*ignore\s*(\[|#|$)",
-    r"^(ty|pyright|pyrefly)\s*:\s*ignore(\s|\[|$)",
-    r"^pyright\s*:\s*(basic|standard|strict|report\w+\s*=)",
-    r"^mypy\s*:\s*[a-z]+([-_][a-z]+)+\s*(=|,|$)",
-    r"^pylint\s*:\s*((disable|enable|disable-next)\s*=|skip-file)",
-    r"(?i)^pragma\s*:?\s*no\s*(cover|branch)\b",
-    r"^nosec\b",
-    r"^-\*-.*-\*-$",
-    r"^coding[:=]\s*[-\w.]+$",
-    r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$",
+use crate::language::Language;
+
+struct Group {
+    #[cfg_attr(not(test), expect(dead_code))]
+    title: &'static str,
+    #[cfg_attr(not(test), expect(dead_code))]
+    language: Language,
+    tools: &'static [Tool],
+}
+
+struct Tool {
+    #[cfg_attr(not(test), expect(dead_code))]
+    name: &'static str,
+    patterns: &'static [&'static str],
+    #[cfg_attr(not(test), expect(dead_code))]
+    examples: &'static [&'static str],
+}
+
+const BUILTIN: &[Group] = &[
+    Group {
+        title: "GitHub Actions",
+        language: Language::Yaml,
+        tools: &[
+            Tool {
+                name: "arbitre, actionlint",
+                patterns: &[r"^(arbitre|j?actionlint)\s+ignore="],
+                examples: &[
+                    "# arbitre ignore=unpinned-uses",
+                    "# actionlint ignore=SC2086",
+                    "# jactionlint ignore=unpinned-uses",
+                ],
+            },
+            Tool {
+                name: "zizmor",
+                patterns: &[r"^zizmor:\s*ignore\["],
+                examples: &["# zizmor: ignore[artipacked]"],
+            },
+        ],
+    },
+    Group {
+        title: "Terraform",
+        language: Language::Hcl,
+        tools: &[
+            Tool {
+                name: "TFLint",
+                patterns: &[r"^tflint-ignore(-file)?:"],
+                examples: &[
+                    "# tflint-ignore: terraform_unused_declarations",
+                    "# tflint-ignore-file: terraform_unused_declarations",
+                ],
+            },
+            Tool {
+                name: "Trivy, tfsec",
+                patterns: &[r"^(trivy|tfsec):ignore"],
+                examples: &[
+                    "# trivy:ignore:AVD-AWS-0057",
+                    "# tfsec:ignore:aws-s3-enable-versioning",
+                ],
+            },
+            Tool {
+                name: "Checkov",
+                patterns: &[r"^checkov:skip="],
+                examples: &["# checkov:skip=CKV_AWS_20: the bucket is public"],
+            },
+        ],
+    },
+    Group {
+        title: "Dockerfile",
+        language: Language::Dockerfile,
+        tools: &[
+            Tool {
+                name: "BuildKit",
+                patterns: &[
+                    r"^syntax\s*=\s*[\w.:@-]+/[\w.:/@-]+$",
+                    r"^escape\s*=\s*[\\`]$",
+                    r"^check\s*=\s*(skip|error)=\S+$",
+                ],
+                examples: &[
+                    "# syntax=docker/dockerfile:1",
+                    "# escape=\\",
+                    "# check=skip=all",
+                    "# check=error=true",
+                ],
+            },
+            Tool {
+                name: "hadolint",
+                patterns: &[r"^hadolint\s+(global\s+)?(ignore|shell)="],
+                examples: &[
+                    "# hadolint ignore=DL3018",
+                    "# hadolint global ignore=DL3018",
+                    "# hadolint shell=bash",
+                ],
+            },
+        ],
+    },
+    Group {
+        title: "Shell",
+        language: Language::Shell,
+        tools: &[Tool {
+            name: "ShellCheck",
+            patterns: &[
+                r"^shellcheck\s+(disable|enable|external-sources|source|source-path|shell)=",
+            ],
+            examples: &[
+                "# shellcheck disable=SC2086",
+                "# shellcheck enable=quote-safe-variables",
+                "# shellcheck external-sources=true",
+                "# shellcheck source=lib.sh",
+                "# shellcheck source-path=SCRIPTDIR",
+                "# shellcheck shell=bash",
+            ],
+        }],
+    },
+    Group {
+        title: "YAML and TOML",
+        language: Language::Yaml,
+        tools: &[
+            Tool {
+                name: "yamllint",
+                patterns: &[r"^yamllint\s+(disable|enable)"],
+                examples: &[
+                    "# yamllint disable-line rule:line-length",
+                    "# yamllint enable",
+                ],
+            },
+            Tool {
+                name: "YAML Language Server",
+                patterns: &[r"^yaml-language-server:"],
+                examples: &["# yaml-language-server: $schema=https://example.com/a.json"],
+            },
+            Tool {
+                name: "Taplo, Tombi",
+                patterns: &[r"^:schema\s"],
+                examples: &["#:schema https://example.com/a.json"],
+            },
+        ],
+    },
+    Group {
+        title: "JavaScript and TypeScript",
+        language: Language::TypeScript,
+        tools: &[
+            Tool {
+                name: "TypeScript",
+                patterns: &[
+                    r"^@ts-(expect-error|ignore|nocheck|check)\b",
+                    r"^/\s*<(reference|amd-)",
+                ],
+                examples: &[
+                    "// @ts-expect-error",
+                    "// @ts-ignore",
+                    "// @ts-nocheck",
+                    "// @ts-check",
+                    "/// <reference types=\"node\" />",
+                    "/// <amd-module name=\"a\" />",
+                ],
+            },
+            Tool {
+                name: "Biome",
+                patterns: &[r"^biome-ignore(-all|-start|-end)?\s"],
+                examples: &[
+                    "// biome-ignore lint/suspicious/noExplicitAny: boundary",
+                    "// biome-ignore-all lint: generated",
+                    "// biome-ignore-start lint: generated",
+                    "// biome-ignore-end lint: generated",
+                ],
+            },
+            Tool {
+                name: "Oxlint",
+                patterns: &[r"^oxlint-(disable|enable)"],
+                examples: &[
+                    "// oxlint-disable-next-line no-console",
+                    "// oxlint-enable no-console",
+                ],
+            },
+            Tool {
+                name: "ESLint",
+                patterns: &[r"^eslint-(disable|enable|env)"],
+                examples: &[
+                    "// eslint-disable-next-line no-console",
+                    "/* eslint-enable no-console */",
+                    "/* eslint-env node */",
+                ],
+            },
+            Tool {
+                name: "Prettier",
+                patterns: &[r"^prettier-ignore\b"],
+                examples: &["// prettier-ignore"],
+            },
+            Tool {
+                name: "Istanbul, c8, V8",
+                patterns: &[r"^(istanbul|c8|v8)\s+ignore\b"],
+                examples: &[
+                    "/* istanbul ignore next */",
+                    "/* c8 ignore next */",
+                    "/* v8 ignore next */",
+                ],
+            },
+            Tool {
+                name: "Jest, Vitest",
+                patterns: &[r"^@(jest|vitest)-(environment|config)"],
+                examples: &[
+                    "/** @jest-environment jsdom */",
+                    "/** @jest-config {} */",
+                    "// @vitest-environment jsdom",
+                    "// @vitest-config {}",
+                ],
+            },
+            Tool {
+                name: "Bundlers",
+                patterns: &[
+                    r"^[@#]__(PURE|NO_SIDE_EFFECTS)__",
+                    r"^(webpack|turbopack)[A-Z][A-Za-z]*:",
+                    r"^@vite-ignore\b",
+                ],
+                examples: &[
+                    "/* @__PURE__ */",
+                    "/* #__NO_SIDE_EFFECTS__ */",
+                    "/* webpackChunkName: \"a\" */",
+                    "/* turbopackIgnore: true */",
+                    "/* @vite-ignore */",
+                ],
+            },
+            Tool {
+                name: "JSX",
+                patterns: &[r"^@jsx(Runtime|ImportSource|Frag)?\s"],
+                examples: &[
+                    "/** @jsx h */",
+                    "/** @jsxRuntime classic */",
+                    "/** @jsxImportSource preact */",
+                    "/** @jsxFrag Fragment */",
+                ],
+            },
+        ],
+    },
+    Group {
+        title: "PHP",
+        language: Language::Php,
+        tools: &[
+            Tool {
+                name: "PHPStan",
+                patterns: &[r"^@phpstan-ignore"],
+                examples: &["// @phpstan-ignore variable.undefined"],
+            },
+            Tool {
+                name: "Psalm, Phan",
+                patterns: &[r"^@(psalm|phan)-suppress\b"],
+                examples: &[
+                    "/** @psalm-suppress MixedAssignment */",
+                    "/** @phan-suppress PhanTypeMismatchReturn */",
+                ],
+            },
+            Tool {
+                name: "Mago",
+                patterns: &[r"^@mago-(ignore|expect)\b"],
+                examples: &[
+                    "// @mago-ignore lint:no-empty",
+                    "// @mago-expect lint:no-empty",
+                ],
+            },
+            Tool {
+                name: "PHP_CodeSniffer",
+                patterns: &[r"^phpcs:(ignore|disable|enable)"],
+                examples: &["// phpcs:ignore", "// phpcs:disable", "// phpcs:enable"],
+            },
+            Tool {
+                name: "PHPUnit",
+                patterns: &[r"^@codeCoverageIgnore"],
+                examples: &[
+                    "// @codeCoverageIgnoreStart",
+                    "// @codeCoverageIgnoreEnd",
+                    "/** @codeCoverageIgnore */",
+                ],
+            },
+        ],
+    },
+    Group {
+        title: "Python",
+        language: Language::Python,
+        tools: &[
+            Tool {
+                name: "Ruff, Flake8",
+                patterns: &[
+                    r"(?i)^((ruff|flake8)\s*:\s*)?noqa\b",
+                    r"^ruff\s*:\s*(ignore|file-ignore|disable|enable)\[",
+                ],
+                examples: &[
+                    "# noqa: F401",
+                    "# ruff: noqa",
+                    "# flake8: noqa",
+                    "# ruff: ignore[F401]",
+                    "# ruff: file-ignore[F401]",
+                    "# ruff: disable[F401]",
+                    "# ruff: enable[F401]",
+                ],
+            },
+            Tool {
+                name: "isort",
+                patterns: &[r"^(ruff\s*:\s*)?isort\s*:\s*(skip_file|skip|on|off|split)\b"],
+                examples: &[
+                    "# isort: skip",
+                    "# isort: skip_file",
+                    "# isort: on",
+                    "# isort: off",
+                    "# isort: split",
+                ],
+            },
+            Tool {
+                name: "Black, YAPF",
+                patterns: &[
+                    r"^fmt\s*:\s*(on|off|skip)\s*(#|$)",
+                    r"^yapf\s*:\s*(disable|enable)\b",
+                ],
+                examples: &[
+                    "# fmt: on",
+                    "# fmt: off",
+                    "# fmt: skip",
+                    "# yapf: disable",
+                    "# yapf: enable",
+                ],
+            },
+            Tool {
+                name: "Type checkers",
+                patterns: &[
+                    r"^type\s*:\s*ignore\s*(\[|#|$)",
+                    r"^(ty|pyright|pyrefly)\s*:\s*ignore(\s|\[|$)",
+                    r"^pyright\s*:\s*(basic|standard|strict|report\w+\s*=)",
+                    r"^mypy\s*:\s*[a-z]+([-_][a-z]+)+\s*(=|,|$)",
+                ],
+                examples: &[
+                    "# type: ignore[arg-type]",
+                    "# ty: ignore",
+                    "# pyright: ignore",
+                    "# pyrefly: ignore",
+                    "# pyright: strict",
+                    "# mypy: disable-error-code=attr-defined",
+                ],
+            },
+            Tool {
+                name: "Pylint",
+                patterns: &[r"^pylint\s*:\s*((disable|enable|disable-next)\s*=|skip-file)"],
+                examples: &[
+                    "# pylint: disable=no-member",
+                    "# pylint: enable=no-member",
+                    "# pylint: disable-next=no-member",
+                    "# pylint: skip-file",
+                ],
+            },
+            Tool {
+                name: "coverage.py",
+                patterns: &[r"(?i)^pragma\s*:?\s*no\s*(cover|branch)\b"],
+                examples: &["# pragma: no cover", "# pragma: no branch"],
+            },
+            Tool {
+                name: "Bandit",
+                patterns: &[r"^nosec\b"],
+                examples: &["# nosec B602"],
+            },
+            Tool {
+                name: "Encoding",
+                patterns: &[r"^-\*-.*-\*-$", r"^coding[:=]\s*[-\w.]+$"],
+                examples: &["# -*- coding: utf-8 -*-", "# coding: utf-8"],
+            },
+            Tool {
+                name: "Inline script metadata",
+                patterns: &[r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$"],
+                examples: &["# /// script\n# dependencies = []\n# ///"],
+            },
+        ],
+    },
+    Group {
+        title: "Any language",
+        language: Language::TypeScript,
+        tools: &[
+            Tool {
+                name: "Renovate",
+                patterns: &[r"^renovate:"],
+                examples: &["// renovate: datasource=npm depName=vite"],
+            },
+            Tool {
+                name: "JetBrains IDEs",
+                patterns: &[r"^@?noinspection\b"],
+                examples: &["// noinspection JSUnusedGlobalSymbols"],
+            },
+        ],
+    },
 ];
+
+fn patterns<'a>() -> impl Iterator<Item = &'a str> {
+    BUILTIN
+        .iter()
+        .flat_map(|group| group.tools)
+        .flat_map(|tool| tool.patterns)
+        .copied()
+}
 
 #[derive(Debug, Clone)]
 pub struct Directives(RegexSet);
 
 impl Directives {
     pub fn new(extra: &[String]) -> Result<Self, regex::Error> {
-        RegexSet::new(
-            BUILTIN
-                .iter()
-                .copied()
-                .chain(extra.iter().map(String::as_str)),
-        )
-        .map(Self)
+        RegexSet::new(patterns().chain(extra.iter().map(String::as_str))).map(Self)
     }
 
     pub fn is_match(&self, text: &str) -> bool {
@@ -71,9 +410,13 @@ impl Directives {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs};
+
     use regex::Regex;
 
     use super::{BUILTIN, Directives};
+    use crate::extract::extract;
+    use crate::language::Language;
 
     fn is_directive(text: &str) -> bool {
         Directives::new(&[]).unwrap().is_match(text)
@@ -87,32 +430,65 @@ mod tests {
         assert!(!directives.is_match("about mytool: skip"));
     }
 
-    #[test]
-    fn the_readme_lists_every_built_in_directive() {
-        let readme = include_str!("../README.md");
-        let table = readme
-            .lines()
-            .skip_while(|line| *line != "| For | Tool | Directives |")
-            .skip(2)
-            .take_while(|line| line.starts_with('|'));
-        let code = Regex::new("`([^`]+)`").unwrap();
-        let listed: Vec<[String; 2]> = table
-            .flat_map(|row| code.captures_iter(row))
-            .map(|found| found[1].trim_start_matches('#').replacen("///", "/", 1))
-            .map(|text| text.replace("[...]", "[a]"))
-            .map(|text| [format!("{text} "), text])
-            .collect();
-        for forms in &listed {
-            assert!(forms.iter().any(|text| is_directive(text)), "{forms:?}");
+    fn page() -> String {
+        let mut page = "# Tool directives\n\n<!-- INSTA_UPDATE=always cargo test directives_page writes this file from src/directive.rs -->\n\nThe comments that are built in, with examples. They are exempt from every rule but `forbidden-pattern`, in every language.\n".to_string();
+        for group in BUILTIN {
+            page += &format!(
+                "\n## {}\n\n| Tool | Examples |\n| --- | --- |\n",
+                group.title
+            );
+            for tool in group.tools {
+                let examples: Vec<String> = tool
+                    .examples
+                    .iter()
+                    .flat_map(|example| example.lines())
+                    .map(|line| format!("`{line}`"))
+                    .collect();
+                page += &format!("| {} | {} |\n", tool.name, examples.join("<br>"));
+            }
         }
-        let missing: Vec<&str> = BUILTIN
-            .into_iter()
-            .filter(|pattern| {
-                let pattern = Regex::new(pattern).unwrap();
-                !listed.iter().flatten().any(|text| pattern.is_match(text))
-            })
-            .collect();
-        assert_eq!(missing, [r"^/// [a-zA-Z0-9-]+\n(?s:.*)\n///$"]);
+        page
+    }
+
+    #[test]
+    fn directives_page_is_generated() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/directives.md");
+        if env::var("INSTA_UPDATE").is_ok_and(|value| value == "always") {
+            fs::write(path, page()).unwrap();
+        }
+        assert!(
+            fs::read_to_string(path).unwrap() == page(),
+            "run `INSTA_UPDATE=always cargo test directives_page` and read the diff of {path}"
+        );
+    }
+
+    #[test]
+    fn every_built_in_pattern_has_an_example_and_every_example_is_a_directive() {
+        for group in BUILTIN {
+            for tool in group.tools {
+                let texts: Vec<String> = tool
+                    .examples
+                    .iter()
+                    .map(|example| {
+                        let opening = match group.language {
+                            Language::Php => "<?php\n",
+                            _ => "",
+                        };
+                        let comments =
+                            extract(&format!("{opening}{example}\n"), group.language).comments;
+                        assert_eq!(comments.len(), 1, "{example}");
+                        comments[0].text.clone()
+                    })
+                    .collect();
+                for text in &texts {
+                    assert!(is_directive(text), "{text}");
+                }
+                for pattern in tool.patterns {
+                    let regex = Regex::new(pattern).unwrap();
+                    assert!(texts.iter().any(|text| regex.is_match(text)), "{pattern}");
+                }
+            }
+        }
     }
 
     #[test]

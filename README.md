@@ -136,43 +136,7 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 
 ### Tool directives
 
-A comment that a tool reads is exempt from every rule but `forbidden-pattern`. These are built in, wherever they are written:
-
-| For | Tool | Directives |
-| --- | --- | --- |
-| GitHub Actions | arbitre, actionlint | `arbitre ignore=`, `actionlint ignore=`, `jactionlint ignore=` |
-|  | zizmor | `zizmor: ignore[...]` |
-| Terraform | TFLint | `tflint-ignore:`, `tflint-ignore-file:` |
-|  | Trivy, tfsec | `trivy:ignore`, `tfsec:ignore` |
-|  | Checkov | `checkov:skip=` |
-| Dockerfile | BuildKit | `syntax=docker/dockerfile:1`, `escape=\`, `check=skip=all` |
-|  | hadolint | `hadolint ignore=`, `hadolint global ignore=`, `hadolint shell=` |
-| Shell | ShellCheck | `shellcheck disable=`, `shellcheck enable=`, `shellcheck external-sources=`, `shellcheck source=`, `shellcheck source-path=`, `shellcheck shell=` |
-| YAML, TOML | yamllint | `yamllint disable`, `yamllint enable` |
-|  | Language servers | `yaml-language-server:`, `#:schema` |
-| JavaScript, TypeScript | TypeScript | `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `/// <reference`, `/// <amd-` |
-|  | Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start`, `biome-ignore-end` |
-|  | ESLint, Oxlint | `eslint-disable`, `eslint-enable`, `eslint-env`, `oxlint-disable`, `oxlint-enable` |
-|  | Prettier | `prettier-ignore` |
-|  | Istanbul, c8, V8 | `istanbul ignore`, `c8 ignore`, `v8 ignore` |
-|  | Jest, Vitest | `@jest-environment`, `@jest-config`, `@vitest-environment`, `@vitest-config` |
-|  | Bundlers | `@__PURE__`, `@__NO_SIDE_EFFECTS__`, `webpackChunkName:`, `turbopackIgnore:`, `@vite-ignore` |
-|  | JSX | `@jsx`, `@jsxRuntime`, `@jsxImportSource`, `@jsxFrag` |
-| PHP | PHPStan | `@phpstan-ignore` |
-|  | Psalm, Phan | `@psalm-suppress`, `@phan-suppress` |
-|  | Mago | `@mago-ignore`, `@mago-expect` |
-|  | PHP_CodeSniffer | `phpcs:ignore`, `phpcs:disable`, `phpcs:enable` |
-|  | PHPUnit | `@codeCoverageIgnore` |
-| Python | Ruff, Flake8 | `noqa`, `ruff: noqa`, `flake8: noqa`, `ruff: ignore[...]`, `ruff: file-ignore[...]`, `ruff: disable[...]`, `ruff: enable[...]` |
-|  | isort | `isort: skip`, `isort: skip_file`, `isort: on`, `isort: off`, `isort: split` |
-|  | Black, YAPF | `fmt: on`, `fmt: off`, `fmt: skip`, `yapf: disable`, `yapf: enable` |
-|  | Type checkers | `type: ignore`, `ty: ignore`, `pyright: ignore`, `pyright: strict`, `pyrefly: ignore`, `mypy: disable-error-code=` |
-|  | Pylint | `pylint: disable=`, `pylint: enable=`, `pylint: disable-next=`, `pylint: skip-file` |
-|  | coverage.py | `pragma: no cover`, `pragma: no branch` |
-|  | Bandit | `nosec` |
-|  | Encoding | `-*- coding: utf-8 -*-`, `coding: utf-8` |
-| Any | Renovate | `renovate:` |
-|  | JetBrains IDEs | `noinspection` |
+A comment that a tool reads, such as `@ts-expect-error`, `eslint-disable`, `noqa` or `renovate:`, is exempt from every rule but `forbidden-pattern`. [`docs/directives.md`](docs/directives.md) lists the ones that are built in, by language and tool.
 
 In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
@@ -296,6 +260,7 @@ gh actions-lock --no-narrow
 - Rust code has no comments. Say it with a name or a test. A limit from outside the code that neither can show is one line that starts with `// constraint: `. `comment-lint.toml` enforces this in CI.
 - `src/tests/properties.rs` holds property tests with a fixed seed.
 - A pull request fails on a mutant in the lines it changes that no test catches. Snapshots, property tests and the tests of every short input do not count: `.cargo/mutants.toml` leaves them out. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
+- `docs/directives.md` is generated from the list in `src/directive.rs`. To add a directive, write its pattern and an example there, and run `INSTA_UPDATE=always cargo test directives_page`.
 - [`docs/invariants.md`](docs/invariants.md) explains what must stay true whatever the input is. The `proofs.rs` files prove the part behind `--changed-since` and the grouping of comments into runs with [Kani](https://model-checking.github.io/kani/). To run the proofs, install it with `cargo install --locked kani-verifier` and `cargo kani setup`.
 - `tests/cli` runs the built binary in temporary repositories. A pull request also runs it with the release build of every target. Three kinds of files hold its cases, and the expected output is generated: run `INSTA_UPDATE=always cargo test --test cli` and read the diff. Without the variable, a test fails when the tool prints anything else than the files say.
   - `tests/examples.md` is the page of what is reported and what is not. To add an example, write its title, the reason and the code. In an example with two code blocks, the first is the config. A new language or rule needs an example there.
