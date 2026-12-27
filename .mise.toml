@@ -1,4 +1,4 @@
-min_version = { soft = "2026.12.13" }
+min_version = { soft = "2026.12.14" }
 
 [settings]
 minimum_release_age = "7d"
