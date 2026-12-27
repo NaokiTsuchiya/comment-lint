@@ -2,23 +2,23 @@ use regex::RegexSet;
 
 use crate::language::Language;
 
-struct Group {
+pub(crate) struct Group {
     #[cfg_attr(not(test), expect(dead_code))]
-    title: &'static str,
+    pub(crate) title: &'static str,
     #[cfg_attr(not(test), expect(dead_code))]
-    language: Language,
-    tools: &'static [Tool],
+    pub(crate) language: Language,
+    pub(crate) tools: &'static [Tool],
 }
 
-struct Tool {
+pub(crate) struct Tool {
     #[cfg_attr(not(test), expect(dead_code))]
-    name: &'static str,
-    patterns: &'static [&'static str],
+    pub(crate) name: &'static str,
+    pub(crate) patterns: &'static [&'static str],
     #[cfg_attr(not(test), expect(dead_code))]
-    examples: &'static [&'static str],
+    pub(crate) examples: &'static [&'static str],
 }
 
-const BUILTIN: &[Group] = &[
+pub(crate) const BUILTIN: &[Group] = &[
     Group {
         title: "GitHub Actions",
         language: Language::Yaml,
@@ -410,13 +410,7 @@ impl Directives {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs};
-
-    use regex::Regex;
-
-    use super::{BUILTIN, Directives};
-    use crate::extract::extract;
-    use crate::language::Language;
+    use super::Directives;
 
     fn is_directive(text: &str) -> bool {
         Directives::new(&[]).unwrap().is_match(text)
@@ -428,67 +422,6 @@ mod tests {
         assert!(directives.is_match("mytool: skip"));
         assert!(directives.is_match("renovate: datasource=npm"));
         assert!(!directives.is_match("about mytool: skip"));
-    }
-
-    fn page() -> String {
-        let mut page = "# Tool directives\n\n<!-- INSTA_UPDATE=always cargo test directives_page writes this file from src/directive.rs -->\n\nThe comments that are built in, with examples. They are exempt from every rule but `forbidden-pattern`, in every language.\n".to_string();
-        for group in BUILTIN {
-            page += &format!(
-                "\n## {}\n\n| Tool | Examples |\n| --- | --- |\n",
-                group.title
-            );
-            for tool in group.tools {
-                let examples: Vec<String> = tool
-                    .examples
-                    .iter()
-                    .flat_map(|example| example.lines())
-                    .map(|line| format!("`{line}`"))
-                    .collect();
-                page += &format!("| {} | {} |\n", tool.name, examples.join("<br>"));
-            }
-        }
-        page
-    }
-
-    #[test]
-    fn directives_page_is_generated() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/directives.md");
-        if env::var("INSTA_UPDATE").is_ok_and(|value| value == "always") {
-            fs::write(path, page()).unwrap();
-        }
-        assert!(
-            fs::read_to_string(path).unwrap() == page(),
-            "run `INSTA_UPDATE=always cargo test directives_page` and read the diff of {path}"
-        );
-    }
-
-    #[test]
-    fn every_built_in_pattern_has_an_example_and_every_example_is_a_directive() {
-        for group in BUILTIN {
-            for tool in group.tools {
-                let texts: Vec<String> = tool
-                    .examples
-                    .iter()
-                    .map(|example| {
-                        let opening = match group.language {
-                            Language::Php => "<?php\n",
-                            _ => "",
-                        };
-                        let comments =
-                            extract(&format!("{opening}{example}\n"), group.language).comments;
-                        assert_eq!(comments.len(), 1, "{example}");
-                        comments[0].text.clone()
-                    })
-                    .collect();
-                for text in &texts {
-                    assert!(is_directive(text), "{text}");
-                }
-                for pattern in tool.patterns {
-                    let regex = Regex::new(pattern).unwrap();
-                    assert!(texts.iter().any(|text| regex.is_match(text)), "{pattern}");
-                }
-            }
-        }
     }
 
     #[test]
