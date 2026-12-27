@@ -4,10 +4,6 @@
   "timezone": "Asia/Tokyo",
   "minimumReleaseAge": "7 days",
   "automerge": true,
-  "github-actions": {
-    "description": "Dependabot updates actions, because it also rewrites .github/workflows/actions.lock.",
-    "enabled": false
-  },
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 4am on the first day of the month"]
@@ -49,6 +45,18 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "One pull request for the actions. Renovate rewrites .github/workflows/actions.lock with them.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action", "workflow"],
+      "groupName": "actions"
+    },
+    {
+      "description": "The custom managers update the versions passed to actions. The runners in the matrix are out of reach, so a runner update would change only some of the jobs.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with", "github-runner"],
+      "enabled": false
+    },
     {
       "description": "Oxc releases a breaking version every week. A new version may need a newer Rust: raise rust-version, the README and the Crate job in ci.yml.",
       "matchManagers": ["cargo"],
