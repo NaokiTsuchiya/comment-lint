@@ -4,7 +4,7 @@ const BUILTIN: [&str; 47] = [
     r"^tflint-ignore(-file)?:",
     r"^(trivy|tfsec):ignore",
     r"^checkov:skip=",
-    r"^jactionlint\s+ignore=",
+    r"^(arbitre|j?actionlint)\s+ignore=",
     r"^zizmor:\s*ignore\[",
     r"^shellcheck\s+(disable|enable|external-sources|source|source-path|shell)=",
     r"^hadolint\s+(global\s+)?(ignore|shell)=",
@@ -90,6 +90,8 @@ mod tests {
         for text in [
             "tflint-ignore: terraform_unused_declarations",
             "trivy:ignore:AVD-AWS-0057",
+            "arbitre ignore=unpinned-uses",
+            "actionlint ignore=SC2086",
             "jactionlint ignore=secrets-outside-env",
             "shellcheck disable=SC2086",
             "shellcheck source-path=SCRIPTDIR",

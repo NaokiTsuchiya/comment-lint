@@ -6,7 +6,6 @@ check
   2-2:1 file-header: a comment at the top of a file, detached from code, is not allowed
   4-4:13 trailing-note: a trailing comment is allowed only right after a string, number or date literal
   7-7:22 trailing-note: a trailing comment is allowed only right after a string, number or date literal
-  9-9:18 trailing-note: a trailing comment is allowed only right after a string, number or date literal
   17-17:70 trailing-note: the comment on this line does not match the allowed form
   23-23:37 trailing-note: a trailing comment is allowed only right after a string, number or date literal
 list --all (* is left out without --all)

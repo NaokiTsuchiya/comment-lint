@@ -70,6 +70,9 @@ The marks and the lines below the code are generated from what `check` reports, 
 - ❌ [A note on anything else](#-a-note-on-anything-else)
 - ❌ [A note longer than 60 characters](#-a-note-longer-than-60-characters)
 - ✅ [A note that the config allows](#-a-note-that-the-config-allows)
+- ✅ [The version of a pinned action](#-the-version-of-a-pinned-action)
+- ❌ [Anything else next to an action](#-anything-else-next-to-an-action)
+- ✅ [The reason for a permission](#-the-reason-for-a-permission)
 
 **Comments that a tool reads**
 
@@ -674,12 +677,40 @@ timeout = 30  # seconds, and the server closes the connection after sixty of the
 
 ```toml
 [[rules.trailing-note.allow]]
-code = '^\s*contents:\s*(read|write)\s*$'
+code = '^\s*runs-on:'
 ```
 
 ```yml
+runs-on: large-runner # 16 cores
+```
+
+### ✅ The version of a pinned action
+
+It is a version next to a full commit SHA. Tools such as Renovate read it.
+
+```yml
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  - uses: actions/cache@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5.0.0 # zizmor: ignore[unpinned-uses]
+```
+
+### ❌ Anything else next to an action
+
+```yml
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # latest
+  - uses: actions/cache@v5 # v5.0.0
+```
+
+- Line 2: a trailing comment is allowed only right after a string, number or date literal (`trailing-note`)
+- Line 3: a trailing comment is allowed only right after a string, number or date literal (`trailing-note`)
+
+### ✅ The reason for a permission
+
+```yml
 permissions:
-  contents: read # checkout
+  contents: write # push the release tag
+  id-token: write # sign the build
 ```
 
 ## Comments that a tool reads

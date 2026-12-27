@@ -132,9 +132,9 @@ In a Dockerfile, a comment is a line that starts with `#`, also between the line
 | `max-lines` | a run of standalone line comments longer than `max` | on, 2 lines |
 | `required-pattern` | a run of standalone line comments in which no line matches `pattern` | off until set |
 | `forbidden-pattern` | a comment that matches one of `patterns` | off until set |
-| `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long | on, 60 characters |
+| `trailing-note` | a trailing comment that does not follow a string, number or date literal, or is too long, except [in GitHub Actions](#comments-in-github-actions) | on, 60 characters |
 
-Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
+Tool directives (`@ts-expect-error`, `biome-ignore`, `eslint-disable`, `oxlint-disable`, `@phpstan-ignore`, `@mago-ignore`, `tflint-ignore:`, `trivy:ignore`, `zizmor: ignore[...]`, `arbitre ignore=`, `actionlint ignore=`, `noqa`, `type: ignore`, `pyright: ignore`, `pylint: disable=`, `pragma: no cover`, `fmt: off`, `shellcheck disable=`, `hadolint ignore=`, Dockerfile parser directives such as `syntax=docker/dockerfile:1`, `renovate:`, `@__PURE__`, `webpackChunkName:`, `@jest-environment`, `#:schema` and others) are exempt from every rule but `forbidden-pattern`. In a docblock with other tags, the line of a directive such as `@codeCoverageIgnore` is left out of `docblock`, and the other lines are still checked. The comment lines right above a directive are its reason: they are held to `max-lines` only.
 
 A directive is built in only when its text cannot be mistaken for prose. ESLint's `/* global window */` is not built in, because `// global options` reads the same way. A license line such as `SPDX-License-Identifier: MIT` is not either: it is a file header by choice. `directives.extra` adds them, for every comment that matches:
 
@@ -142,6 +142,22 @@ A directive is built in only when its text cannot be mistaken for prose. ESLint'
 [directives]
 extra = ['^globals? ', '^SPDX-License-Identifier:']
 ```
+
+### Comments in GitHub Actions
+
+Two kinds of trailing comments in YAML need no config:
+
+```yml
+permissions:
+  contents: write # push the release tag
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+```
+
+- The version next to an action pinned to a full commit SHA. arbitre, Renovate and Dependabot read and update it. It has to be a version, such as `v7`, `7.0.1` or `prefix-v7.0.1`, and a directive may follow it, as in `# v7.0.1 # zizmor: ignore[unpinned-uses]`. `list` leaves it out.
+- The reason for a permission. It is a note like one on a literal: `max-length` and `forbidden` apply, and `list` shows it.
+
+An entry of `trailing-note.allow` whose `code` matches the line comes first, so it can ask for a stricter form.
 
 ### Comments in JSX
 
@@ -201,9 +217,9 @@ max-length = 60
 forbidden = ['\.$']
 
 [[rules.trailing-note.allow]]
-code = '^\s*(-\s+)?uses:\s*\S+@[0-9a-f]{40}\s*$'
-text = '^v?\d+(\.\d+)*$'
-message = "only a version goes next to a pinned action"
+code = '^\s*runs-on:'
+text = '^\d+ cores$'
+message = "only the size goes next to a runner"
 
 [rules.docblock]
 tags = ["param", "return", "var", "throws", "template", "phpstan-*", "psalm-*"]
