@@ -1,5 +1,14 @@
 exclude = ["tests/corpus/**", "tests/cases/**"]
 
+[rules.forbidden-pattern]
+patterns = ['^']
+except = ['^constraint: \S']
+message = "Rust code has no comments: use a name or a test, or one line of `// constraint: ` for a limit from outside the code"
+
+[[overrides]]
+files = ["**/*.{js,php,py,toml,yml}"]
+disable = ["forbidden-pattern"]
+
 [[rules.trailing-note.allow]]
 code = '^\s*(actions|attestations|contents|id-token|issues|pull-requests):\s*(read|write|none)\s*$'
 

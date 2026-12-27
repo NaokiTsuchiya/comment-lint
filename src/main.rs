@@ -30,8 +30,7 @@ use crate::script::RECURSIVE_PARSER_STACK_SIZE;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
-// the allocator of musl takes one lock for every thread, which makes several
-// threads as slow as one. The override also replaces malloc for tree-sitter.
+// constraint: malloc of musl takes one lock for every thread, in tree-sitter too
 #[cfg(target_env = "musl")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
