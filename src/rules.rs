@@ -255,7 +255,7 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
 }
 
 // the comments that `list` prints: a run as one comment, and without the
-// comments for tools unless `all` is set
+// comments that leave nothing to judge unless `all` is set
 pub fn list(
     source: &str,
     language: Language,
@@ -272,7 +272,7 @@ pub fn list(
     let mut listed: Vec<Comment> = comments
         .iter()
         .filter(|comment| !joined.contains(&(comment.line, comment.column)))
-        .filter(|comment| all || !is_tool_comment(comment, settings))
+        .filter(|comment| all || !is_tool_comment(source, comment, language, settings))
         .cloned()
         .chain(runs.iter().map(Run::joined))
         .collect();
@@ -280,7 +280,17 @@ pub fn list(
     listed
 }
 
-fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
+fn is_tool_comment(
+    source: &str,
+    comment: &Comment,
+    language: Language,
+    settings: &Settings,
+) -> bool {
+    let is_directive = settings.directives.is_match(&comment.text);
+    if comment.kind == Kind::Doc && language.docs() == Docs::Tagged {
+        let is_whole = is_directive && !comment.text.starts_with('@');
+        return is_whole || is_bare_docblock(&source[comment.span.clone()], language, settings);
+    }
     let allowed_note = comment.is_line_like()
         && comment.trailing
         && settings.trailing_note.as_ref().is_some_and(|rule| {
@@ -288,7 +298,24 @@ fn is_tool_comment(comment: &Comment, settings: &Settings) -> bool {
                 .iter()
                 .any(|allow| allow.permits(&comment.code, &comment.text))
         });
-    allowed_note || settings.directives.is_match(&comment.text)
+    allowed_note || is_directive
+}
+
+// a docblock that says nothing but types and names. One with a tag that `check`
+// reports is still listed.
+fn is_bare_docblock(raw: &str, language: Language, settings: &Settings) -> bool {
+    let is_allowed = |entry: &str| {
+        settings
+            .docblock
+            .as_ref()
+            .is_none_or(|rule| tag::name(entry).is_some_and(|tag| rule.allows(tag)))
+    };
+    let entries = tag::entries(raw);
+    !entries.is_empty()
+        && entries.iter().all(|entry| {
+            settings.directives.is_match(entry)
+                || tag::is_bare(entry, language) && is_allowed(entry)
+        })
 }
 
 pub struct Run<'a> {

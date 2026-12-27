@@ -26,6 +26,6 @@ list --all (* is left out without --all)
 * 22-22:5 line: "@ts-expect-error the type is narrowed above"
   25-28:3 block: "A block comment\nover several lines."
   29-29:27 block after "  return JSON.parse(text) ": "inline"
-  32-32:1 doc: "@type {import(\"./types\").Config}"
+* 32-32:1 doc: "@type {import(\"./types\").Config}"
   35-36:1 line: "TODO(#12): do not remove before the migration\nTODO drop this"
   38-38:20 line after "  retries: number; ": "count"

@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::config::{Config, Settings};
 use crate::extract::extract;
 use crate::language::Language;
-use crate::rules::{RULES, check};
+use crate::rules::{RULES, check, list};
 
 const STRICT: &str = r#"
 [rules.required-pattern]
@@ -997,4 +997,105 @@ fn an_override_needs_files_and_known_rules() {
         let error = Config::parse(config).unwrap_err().to_string();
         assert!(error.contains(expected), "{error}");
     }
+}
+
+fn is_listed(config: &str, docblock: &str, language: Language) -> bool {
+    let source = match language {
+        Language::Php => format!("<?php\n{docblock}\nfunction f() {{}}\n"),
+        _ => format!("{docblock}\nfunction f() {{}}\n"),
+    };
+    let comments = extract(&source, language).comments;
+    let listed = |all| list(&source, language, &comments, &settings(config), all).len();
+    assert_eq!(listed(true), 1, "{docblock}");
+    listed(false) == 1
+}
+
+#[test]
+fn list_leaves_out_docblocks_that_hold_only_types() {
+    let php = [
+        "@param int $cents",
+        "@param array{\n *     id: int,\n * } $row\n * @return list<string>",
+        "@return int|null\n *\n * @throws E",
+        "@phpstan-return list<int>",
+        "@internal",
+        "{@inheritDoc}",
+        "@param int $a\n * @codeCoverageIgnore",
+        "@phpstan-ignore-next-line",
+        "@template T",
+        "@template T of Model",
+        "@phpstan-template-covariant T of array<int, string>",
+        "@implements IteratorAggregate<int, string>",
+        "@phpstan-assert-if-true !null $this->name",
+        "@mixin Builder<User>",
+    ];
+    for text in php {
+        let docblock = format!("/**\n * {text}\n */");
+        assert!(!is_listed("", &docblock, Language::Php), "{text}");
+    }
+    let script = ["@param {number} cents", "@type {string}", "@returns {void}"];
+    for text in script {
+        let docblock = format!("/** {text} */");
+        assert!(!is_listed("", &docblock, Language::JavaScript), "{text}");
+    }
+    assert!(!is_listed(
+        "",
+        "/** noinspection PhpUnused */",
+        Language::Php
+    ));
+}
+
+#[test]
+fn list_keeps_docblocks_that_say_something() {
+    let php = [
+        "",
+        "Formats prices.",
+        "@param int $cents never negative",
+        "@param int $a\n * @return int the sum",
+        "@return int\n *\n * The sum.",
+        "@internal not covered by the promise",
+        "@deprecated 8.5",
+        "@template T the model",
+        "@template T is Model",
+        "@template T of Model the owner",
+        "@mixin Builder for the IDE",
+        "@codeCoverageIgnore\n * Never called.",
+        "@author",
+    ];
+    for text in php {
+        let docblock = format!("/**\n * {text}\n */");
+        assert!(is_listed("", &docblock, Language::Php), "{text}");
+    }
+    for text in [
+        "@param {number} cents not negative",
+        "@template T",
+        "@extends Base",
+    ] {
+        let docblock = format!("/** {text} */");
+        assert!(is_listed("", &docblock, Language::JavaScript), "{text}");
+    }
+}
+
+#[test]
+fn list_keeps_a_bare_tag_only_when_the_docblock_rule_reports_it() {
+    let docblock = "/** @author */";
+    let cases = [
+        ("", true),
+        ("[rules.docblock]\ntags = [\"author\"]\n", false),
+        ("[rules.docblock]\nenabled = false\n", false),
+    ];
+    for (config, expected) in cases {
+        assert_eq!(
+            is_listed(config, docblock, Language::Php),
+            expected,
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn list_keeps_doc_comments_in_rust() {
+    let source = "/// @internal\nfn f() {}\n";
+    let comments = extract(source, Language::Rust).comments;
+    let listed = list(source, Language::Rust, &comments, &settings(""), false);
+    assert_eq!(listed, comments);
 }

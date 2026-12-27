@@ -1,6 +1,6 @@
 <?php
 /**
  * @return int
- * @throws E
+ * @throws E when closed
  */
 function f() {}

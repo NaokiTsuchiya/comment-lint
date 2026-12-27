@@ -54,7 +54,9 @@ struct Cli {
 enum Command {
     #[command(about = "Report comments that break the rules")]
     Check(CheckArgs),
-    #[command(about = "List comments, leaving out tool directives and allowed trailing notes")]
+    #[command(
+        about = "List comments, leaving out tool directives, allowed trailing notes and docblocks that hold only types"
+    )]
     List(ListArgs),
     #[command(about = "Describe a rule, or every rule without an argument")]
     Explain(ExplainArgs),
@@ -88,7 +90,10 @@ struct ListArgs {
     selection: Selection,
     #[arg(long, value_enum, default_value_t = ListFormat::Text)]
     format: ListFormat,
-    #[arg(long, help = "Include tool directives and allowed trailing notes")]
+    #[arg(
+        long,
+        help = "Include tool directives, allowed trailing notes and docblocks that hold only types"
+    )]
     all: bool,
 }
 
