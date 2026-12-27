@@ -149,8 +149,7 @@ impl Lines {
     }
 }
 
-// the diff is read as text, so a name that is not UTF-8 is looked up as text too
-fn as_text(path: &Path) -> PathBuf {
+fn as_decoded_in_diff(path: &Path) -> PathBuf {
     path.to_string_lossy().into_owned().into()
 }
 
@@ -194,12 +193,12 @@ impl Added {
             .map(|(path, ranges)| (path, Lines::Ranges(ranges)))
             .collect();
         let untracked = git_in(&root, ["ls-files", "-z", "--others", "--exclude-standard"])?;
-        files.extend(nul_separated(&untracked).map(|path| (as_text(&path), Lines::All)));
+        files.extend(nul_separated(&untracked).map(|path| (as_decoded_in_diff(&path), Lines::All)));
         Ok(Self(files))
     }
 
     pub fn lines(&self, path: &Path) -> Option<&Lines> {
-        self.0.get(&as_text(path))
+        self.0.get(&as_decoded_in_diff(path))
     }
 }
 

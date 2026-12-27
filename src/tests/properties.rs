@@ -19,7 +19,6 @@ fn runner(cases: u32) -> Runner {
     }
 }
 
-// compiling the regexes takes most of the time of a case, so do not repeat it
 fn settings(config: &str) -> Arc<Settings> {
     static CACHE: LazyLock<Mutex<HashMap<String, Arc<Settings>>>> = LazyLock::new(Mutex::default);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);

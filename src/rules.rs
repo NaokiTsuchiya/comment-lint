@@ -254,8 +254,6 @@ fn trailing(comment: &Comment, rule: &TrailingNote) -> Option<String> {
     None
 }
 
-// the comments that `list` prints: a run as one comment, and without the
-// comments that leave nothing to judge unless `all` is set
 pub fn list(
     source: &str,
     language: Language,
@@ -289,7 +287,8 @@ fn is_tool_comment(
     let is_directive = settings.directives.is_match(&comment.text);
     if comment.kind == Kind::Doc && language.docs() == Docs::Tagged {
         let is_whole = is_directive && !comment.text.starts_with('@');
-        return is_whole || is_bare_docblock(&source[comment.span.clone()], language, settings);
+        return is_whole
+            || is_unreported_docblock_of_types(&source[comment.span.clone()], language, settings);
     }
     let allowed_note = comment.is_line_like()
         && comment.trailing
@@ -301,10 +300,8 @@ fn is_tool_comment(
     allowed_note || is_directive
 }
 
-// a docblock that says nothing but types and names. One with a tag that `check`
-// reports is still listed.
-fn is_bare_docblock(raw: &str, language: Language, settings: &Settings) -> bool {
-    let is_allowed = |entry: &str| {
+fn is_unreported_docblock_of_types(raw: &str, language: Language, settings: &Settings) -> bool {
+    let passes_check = |entry: &str| {
         settings
             .docblock
             .as_ref()
@@ -314,7 +311,7 @@ fn is_bare_docblock(raw: &str, language: Language, settings: &Settings) -> bool 
     !entries.is_empty()
         && entries.iter().all(|entry| {
             settings.directives.is_match(entry)
-                || tag::is_bare(entry, language) && is_allowed(entry)
+                || tag::holds_only_types_and_names(entry, language) && passes_check(entry)
         })
 }
 
@@ -374,7 +371,7 @@ pub fn runs<'a>(
             }
         } else if line.trim().is_empty() {
             read(Input::Blank, None);
-        } else if language.is_preamble(index, line) {
+        } else if language.may_precede_file_header(index, line) {
             read(Input::Opening, None);
         } else {
             read(Input::Code, None);

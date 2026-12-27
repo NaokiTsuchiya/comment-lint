@@ -26,7 +26,7 @@ use crate::extract::{Comment, extract, unread_lines};
 use crate::git::{Added, Lines, Location};
 use crate::language::Language;
 use crate::rules::{RULES, Violation};
-use crate::script::STACK_SIZE;
+use crate::script::RECURSIVE_PARSER_STACK_SIZE;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -384,7 +384,7 @@ fn in_parallel<T: Sync, R: Send + Sync>(items: &[T], work: impl Fn(&T) -> R + Sy
     thread::scope(|scope| {
         for _ in 0..threads.min(slots.len()) {
             thread::Builder::new()
-                .stack_size(STACK_SIZE)
+                .stack_size(RECURSIVE_PARSER_STACK_SIZE)
                 .spawn_scoped(scope, || {
                     while let Some((item, result)) = take() {
                         let _ = result.set(work(item));

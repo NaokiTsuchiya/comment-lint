@@ -12,8 +12,7 @@ use oxc_span::{SourceType, Span};
 use crate::extract::{Comment, Extraction, Kind, classify};
 use crate::language::Language;
 
-// the parser calls itself for each level of nesting, and a stack overflow ends the process
-pub const STACK_SIZE: usize = 256 * 1024 * 1024;
+pub const RECURSIVE_PARSER_STACK_SIZE: usize = 256 * 1024 * 1024;
 
 #[derive(Default)]
 struct Places {
