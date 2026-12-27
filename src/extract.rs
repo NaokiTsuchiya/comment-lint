@@ -118,7 +118,6 @@ pub fn extract(source: &str, language: Language) -> Extraction {
     }
 }
 
-// the lines that look like a comment and are not in `comments`
 pub fn unread_lines(source: &str, language: Language, comments: &[Comment]) -> Vec<usize> {
     let read: HashSet<usize> = comments
         .iter()

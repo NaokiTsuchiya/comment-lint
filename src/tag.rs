@@ -9,7 +9,6 @@ const NAMED: [&str; 6] = [
     "prop",
 ];
 const UNNAMED: [&str; 4] = ["return", "returns", "var", "throws"];
-// tags that hold a type too, but that `no-description` does not take
 const TYPES_IN_PHP: [&str; 10] = [
     "assert",
     "assert-if-true",
@@ -73,7 +72,6 @@ fn is_start(text: &str) -> bool {
     text.is_empty() || text.starts_with('@')
 }
 
-// a bracket that never closes is prose, as in `a < b`: it must not take the next lines
 fn bracketed(lines: &[Line]) -> usize {
     let mut depth = 0;
     for (index, line) in lines.iter().enumerate() {
@@ -98,8 +96,8 @@ pub fn name(line: &str) -> Option<&str> {
 
 pub fn is_typed(tag: &str) -> bool {
     let base = base(tag);
-    // @psalm-type names a type, unlike the @type of JSDoc
-    tag == "type" || NAMED.contains(&base) || UNNAMED.contains(&base)
+    let is_jsdoc_type = tag == "type";
+    is_jsdoc_type || NAMED.contains(&base) || UNNAMED.contains(&base)
 }
 
 fn base(tag: &str) -> &str {
@@ -122,8 +120,7 @@ pub fn has_description(tag: &str, content: &str, language: Language) -> bool {
     parts.next().is_some()
 }
 
-// whether nothing but types and names follows the tag
-pub fn is_bare(entry: &str, language: Language) -> bool {
+pub fn holds_only_types_and_names(entry: &str, language: Language) -> bool {
     let Some(tag) = name(entry) else {
         return false;
     };

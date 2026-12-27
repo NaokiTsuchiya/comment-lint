@@ -237,6 +237,7 @@ mise run lint:arbitre
 gh actions-lock --no-narrow
 ```
 
+- Rust code has no comments. Say it with a name or a test. A limit from outside the code that neither can show is one line that starts with `// constraint: `. `comment-lint.toml` enforces this in CI.
 - `src/tests/properties.rs` holds property tests with a fixed seed.
 - A pull request fails on a mutant in the lines it changes that no test catches. Snapshots, property tests and the tests of every short input do not count: `.cargo/mutants.toml` leaves them out. The `Mutants` workflow tries every mutant once a day, in four shards, and opens an issue when one is not caught.
 - [`docs/invariants.md`](docs/invariants.md) explains what must stay true whatever the input is. The `proofs.rs` files prove the part behind `--changed-since` and the grouping of comments into runs with [Kani](https://model-checking.github.io/kani/). To run the proofs, install it with `cargo install --locked kani-verifier` and `cargo kani setup`.

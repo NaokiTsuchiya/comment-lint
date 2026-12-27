@@ -1,5 +1,4 @@
-// tree-sitter aborts the process when the YAML scanner has more open levels than
-// fit in its state of 1024 bytes. A column may open two levels: a map and a list.
+// constraint: tree-sitter aborts past 1024 bytes of open levels, two for each column
 const MAX_COLUMNS: usize = 125;
 
 pub fn is_too_deep(source: &str) -> bool {

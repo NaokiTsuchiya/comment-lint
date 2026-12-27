@@ -92,8 +92,6 @@ impl Language {
         }
     }
 
-    // `Tagged` is a `/** */` block that holds tags. `Rust` is `///`, `//!`,
-    // `/** */` and `/*! */`.
     pub fn docs(self) -> Docs {
         match self {
             Self::Php | Self::TypeScript | Self::Tsx | Self::JavaScript => Docs::Tagged,
@@ -104,7 +102,6 @@ impl Language {
         }
     }
 
-    // whether the grammar reads `#!` on the first line as a comment
     pub fn reads_shebang_as_comment(self) -> bool {
         match self {
             Self::Python | Self::Shell => true,
@@ -120,8 +117,7 @@ impl Language {
         }
     }
 
-    // a line of code that may stand above the header of a file
-    pub fn is_preamble(self, index: usize, line: &str) -> bool {
+    pub fn may_precede_file_header(self, index: usize, line: &str) -> bool {
         match self {
             Self::Php => line.trim() == "<?php",
             Self::TypeScript | Self::Tsx | Self::JavaScript | Self::Python | Self::Shell => {
