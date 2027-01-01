@@ -90,3 +90,25 @@ fn the_diagram_of_dockerfiles_shows_the_transitions_of_the_code() {
     }
     assert_drawn("Instruction", &coded);
 }
+
+#[test]
+fn the_table_of_tested_invariants_names_every_property_test() {
+    let (_, table) = PAGE
+        .split_once("| Invariant | If it breaks | Test |\n")
+        .unwrap();
+    let (table, _) = table.split_once("\n\n").unwrap();
+    let mut listed: Vec<&str> = table
+        .lines()
+        .skip(1)
+        .map(|row| row.rsplit('`').nth(1).unwrap())
+        .collect();
+    let mut written: Vec<&str> = include_str!("properties.rs")
+        .split("#[test]\n")
+        .skip(1)
+        .map(|test| test.trim_start().strip_prefix("fn ").unwrap())
+        .map(|test| test.split_once('(').unwrap().0)
+        .collect();
+    listed.sort_unstable();
+    written.sort_unstable();
+    assert_eq!(listed, written);
+}

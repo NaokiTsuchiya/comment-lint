@@ -64,16 +64,22 @@ The tests are in [`tests/cli/main.rs`](../tests/cli/main.rs), [`src/tests/exhaus
 
 ## Tested: everything around it
 
-| Invariant | If it breaks |
-| --- | --- |
-| The ranges read from a diff are the lines that were added, also when a line looks like a diff header or a file name needs quotes. | `--changed-since` checks the wrong lines. |
-| Comments come in the order of the file, and each position lies inside the file. | A report points at the wrong place. |
-| Text in a string is never a comment. | `"# not a comment"` is reported. |
-| A violation starts where a comment starts, and violations are in the order of the file. | A report points at code. |
-| A line comment on a line of its own belongs to exactly one run of comments, unless it is a tool directive. A run has no gaps. | `max-lines` counts wrong, or a comment is reported twice. |
-| A rule that is switched off reports nothing. | The config is ignored. |
+| Invariant | If it breaks | Test |
+| --- | --- | --- |
+| The ranges read from a diff are the lines that were added, also when a line looks like a diff header or a file name needs quotes. | `--changed-since` checks the wrong lines. | `added_ranges_match_the_rendered_diff` |
+| Comments come in the order of the file, and each position lies inside the file. | A report points at the wrong place. | `extraction_holds_its_invariants_on_any_input` |
+| Text in a string is never a comment. | `"# not a comment"` is reported. | `strings_never_hold_comments` |
+| A violation starts where a comment starts, and violations are in the order of the file. | A report points at code. | `violations_point_at_comments_in_order` |
+| A line comment on a line of its own belongs to exactly one run of comments, unless it is a tool directive. A run has no gaps. | `max-lines` counts wrong, or a comment is reported twice. | `runs_hold_each_standalone_line_comment_once` |
+| A rule that is switched off reports nothing. | The config is ignored. | `disabled_rules_report_nothing` |
+| `max-lines` reports a run exactly when it is longer than the limit, once, at its first line. | A long comment is missed, or a short one is reported. | `runs_longer_than_max_are_reported_once_at_their_first_line` |
+| `required-pattern` reports a run exactly when none of its lines has the pattern. | A comment that has the pattern is reported, or one without it is missed. | `a_run_needs_one_line_with_the_required_pattern` |
+| `file-header` reports a comment exactly when it comes before any code and a blank line follows it. | An ordinary comment is reported, or a header is missed. | `only_comments_before_code_and_a_blank_line_are_headers` |
+| `trailing-note` counts the length of a note in characters, not in bytes. | A short note in Japanese is reported. | `notes_are_limited_by_characters` |
+| `forbidden-pattern` excuses a match only inside an exception. | One excused word hides a forbidden one next to it. | `forbidden_words_are_excused_only_inside_an_exception` |
+| A docblock tag goes on over several lines until its brackets are closed, and prose below it is still reported. | A type that spans lines is reported as prose, or prose is taken for a type. | `tags_with_balanced_brackets_span_lines` |
 
-The tests are in [`src/tests/properties.rs`](../src/tests/properties.rs).
+The tests are in [`src/tests/properties.rs`](../src/tests/properties.rs). A test fails when this table and that file do not name the same ones.
 
 ## Neither
 
