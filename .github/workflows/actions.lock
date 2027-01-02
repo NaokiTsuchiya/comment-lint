@@ -7,7 +7,7 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
         - 'taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e'
-        - 'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
+        - 'taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d'
     '.github/workflows/compare.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/mutants.yml':
@@ -21,7 +21,7 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc'
         - 'taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e'
-        - 'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
+        - 'taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d'
 dependencies:
     'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8':
         ref: 'v4.2.2'
@@ -55,8 +55,8 @@ dependencies:
         commit: 'sha1-22bcfa50df7492e061fabef284e558f934ac863e'
         owner_id: 43724913
         repo_id: 442947557
-    'taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6':
-        ref: 'v1.30.2'
-        commit: 'sha1-f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6'
+    'taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d':
+        ref: 'v1.31.0'
+        commit: 'sha1-9c415d4c67bf4e6c1b9887d871740f1a1414200d'
         owner_id: 43724913
         repo_id: 335671865
