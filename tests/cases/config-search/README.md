@@ -10,6 +10,7 @@ gen/a.ts:2:1: comments are limited to 2 lines [max-lines]
 [stderr] comment-lint: 1 violation(s)
 [exit 1]
 lib/pkg$ comment-lint check
+[stderr] comment-lint: nothing was read: no file to read in the current directory
 lib/pkg$ comment-lint check ../..
 ../../gen/a.ts:2:1: comments are limited to 2 lines [max-lines]
 [stderr] comment-lint: 1 violation(s)

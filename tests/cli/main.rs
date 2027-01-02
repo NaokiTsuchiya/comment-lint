@@ -124,6 +124,55 @@ fn files_come_from_git_and_exclude_patterns() {
     );
 }
 
+#[test]
+fn a_file_git_ignores_is_named_when_nothing_was_read() {
+    let repo = Repo::new();
+    repo.write(".gitignore", "a.ts\n")
+        .write("a.ts", "/* a */\n");
+    let run = repo.run(&["check", "a.ts"]);
+    assert_eq!(
+        (run.code, run.stderr.as_str()),
+        (0, "comment-lint: a.ts: not read: git ignores it\n")
+    );
+    let run = repo.run(&["check", "missing.ts"]);
+    assert_eq!((run.code, run.stderr.lines().count()), (2, 1));
+}
+
+#[test]
+fn changed_since_without_a_change_is_silent_unless_nothing_can_be_read() {
+    let repo = Repo::new();
+    repo.write("a.toml", "x = 1\n")
+        .write("b.md", "b\n")
+        .commit();
+    let run = repo.run(&["check", "--changed-since", "HEAD", "a.toml", "b.md"]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    let run = repo.run(&["check", "--changed-since", "HEAD", "b.md"]);
+    assert_eq!(
+        (run.code, run.stderr.as_str()),
+        (
+            0,
+            "comment-lint: b.md: not read: its name is not one of a supported language\n"
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_is_named_when_nothing_was_read() {
+    use std::os::unix::fs::symlink;
+
+    let repo = Repo::new();
+    repo.write("real/a.md", "a\n");
+    symlink("real", repo.dir().join("link")).unwrap();
+    fs::create_dir(repo.dir().join("sub")).unwrap();
+    symlink("../real/a.md", repo.dir().join("sub/a.toml")).unwrap();
+    assert_eq!(
+        repo.run(&["check", "link", "sub"]).stderr,
+        "comment-lint: link: not read: it is a symbolic link to a directory\n\
+         comment-lint: sub: not read: no file to read in this directory\n"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn symbolic_links_are_read_only_when_named() {
