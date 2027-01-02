@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.4.0...v0.5.0) (2027-01-02)
+
+
+### Features
+
+* allow the comments of GitHub Actions without a config ([#64](https://github.com/NaokiTsuchiya/comment-lint/issues/64)) ([fab3cf7](https://github.com/NaokiTsuchiya/comment-lint/commit/fab3cf7c5ab6f135b2d5528c6b5c41ce5a1877fc))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate tree-sitter-php to 0.26.0 ([#72](https://github.com/NaokiTsuchiya/comment-lint/issues/72)) ([08846c7](https://github.com/NaokiTsuchiya/comment-lint/commit/08846c7cc3e5e12a44fd7772e4ef189826517dd8))
+
 ## [0.4.0](https://github.com/NaokiTsuchiya/comment-lint/compare/v0.3.0...v0.4.0) (2026-12-27)
 
 
