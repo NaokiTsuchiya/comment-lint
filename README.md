@@ -52,6 +52,8 @@ A docblock (PHP, JS, TS) holds only types when no words follow the types and nam
 
 Paths are names of files or directories, not patterns: `app/[id]/page.tsx` is that one file. A path that does not exist is an error with exit code 2, and the other paths are still read. A symbolic link to a file is read only when it is named itself. To leave files out, set `exclude` in the configuration.
 
+When none of the paths has a file to read, a warning on stderr names up to five of them with the reason: an unsupported language, `exclude`, or a file that git ignores. The exit code stays 0. Once one file is read, the others are skipped without a word, so a hook can pass every changed file.
+
 ### Syntax errors
 
 A syntax error is a warning on stderr. It can also come from valid code that the parser does not know yet. In JavaScript and TypeScript, reading often stops at the first error. The exit code is 2 when the file has a line that starts like a comment and was not read as one, because a violation may hide there:

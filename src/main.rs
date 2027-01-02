@@ -331,7 +331,13 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
             input.report(ReadError::new(path, ErrorKind::Read, error));
         }
     }
-    let candidates = candidates(selection, project, added.as_ref())?;
+    let files = git::list_files(&selection.paths)?;
+    let candidates = candidates(&files, selection, project, added.as_ref());
+    if candidates.is_empty() {
+        for reason in reasons_to_read_nothing(&files, selection, project) {
+            warn(format_args!("{reason}"));
+        }
+    }
     for (source, error) in in_parallel(&candidates, load) {
         input.sources.extend(source);
         if let Some(error) = error {
@@ -342,16 +348,14 @@ fn read(selection: &Selection, project: &Project) -> Result<Input, Failure> {
 }
 
 fn candidates(
+    files: &[PathBuf],
     selection: &Selection,
     project: &Project,
     added: Option<&Added>,
-) -> Result<Vec<Candidate>, Failure> {
+) -> Vec<Candidate> {
     let mut candidates = Vec::new();
-    for path in git::list_files(&selection.paths)? {
-        let Some(language) = Language::from_path(&path) else {
-            continue;
-        };
-        let from_root = project.location.path_from_root(&path);
+    for path in files {
+        let from_root = project.location.path_from_root(path);
         let wanted = match added {
             None => Lines::All,
             Some(added) => match added.lines(&from_root) {
@@ -359,21 +363,96 @@ fn candidates(
                 Some(lines) => lines.clone(),
             },
         };
-        let from_base = git::relative_to(&from_root, &project.base);
-        if path.is_symlink() && !is_named(&path, &selection.paths) {
+        let Ok(language) = readable_language(path, selection, project) else {
             continue;
-        }
-        if !path.is_file() || project.settings.exclude.is_match(&from_base) {
-            continue;
-        }
+        };
         candidates.push(Candidate {
-            path,
-            from_base,
+            path: path.clone(),
+            from_base: git::relative_to(&from_root, &project.base),
             language,
             wanted,
         });
     }
-    Ok(candidates)
+    candidates
+}
+
+fn readable_language(
+    path: &Path,
+    selection: &Selection,
+    project: &Project,
+) -> Result<Language, &'static str> {
+    let language =
+        Language::from_path(path).ok_or("its name is not one of a supported language")?;
+    if path.is_symlink() && !is_named(path, &selection.paths) {
+        return Err("it is a symbolic link");
+    }
+    if !path.is_file() {
+        return Err("it is not a file");
+    }
+    let from_root = project.location.path_from_root(path);
+    let from_base = git::relative_to(&from_root, &project.base);
+    if project.settings.exclude.is_match(&from_base) {
+        return Err("`exclude` in the config leaves it out");
+    }
+    Ok(language)
+}
+
+const SHOWN_PATHS: usize = 5;
+
+fn reasons_to_read_nothing(
+    files: &[PathBuf],
+    selection: &Selection,
+    project: &Project,
+) -> Vec<String> {
+    let is_readable = |path: &PathBuf| readable_language(path, selection, project).is_ok();
+    if files.iter().any(is_readable) {
+        return Vec::new();
+    }
+    if selection.paths.is_empty() {
+        return vec!["nothing was read: no file to read in the current directory".to_string()];
+    }
+    let existing: Vec<&PathBuf> = selection
+        .paths
+        .iter()
+        .filter(|path| path.exists())
+        .collect();
+    let mut reasons: Vec<String> = existing
+        .iter()
+        .take(SHOWN_PATHS)
+        .map(|path| {
+            let reason = reason_to_skip(path, files, selection, project);
+            format!("{}: not read: {reason}", path.display())
+        })
+        .collect();
+    if existing.len() > SHOWN_PATHS {
+        let more = existing.len() - SHOWN_PATHS;
+        reasons.push(format!("{more} more not read"));
+    }
+    reasons
+}
+
+fn reason_to_skip(
+    path: &Path,
+    files: &[PathBuf],
+    selection: &Selection,
+    project: &Project,
+) -> &'static str {
+    if path.is_dir() {
+        return if path.is_symlink() {
+            "it is a symbolic link to a directory"
+        } else {
+            "no file to read in this directory"
+        };
+    }
+    let name = [path.to_path_buf()];
+    files
+        .iter()
+        .find(|file| is_named(file, &name))
+        .map_or("git ignores it", |file| {
+            readable_language(file, selection, project)
+                .err()
+                .unwrap_or_default()
+        })
 }
 
 fn in_parallel<T: Sync, R: Send + Sync>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
